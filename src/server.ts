@@ -116,9 +116,17 @@ if (app === 'keil') {
   );
   tool(
     'proteus_open_project',
-    'Open an existing Proteus project and verify its title.',
-    { file },
-    (a) => proteus.openProteus(a.file),
+    'Open an existing Proteus project and verify its title. Smart multi-instance reuse: focuses existing window if already open, auto-closes stale AI clone/sandbox windows (never closes user originals unless closeExisting=true), and automatically handles Auto-Recovery dialogs (default autoRecovery="yes").',
+    {
+      file,
+      autoRecovery: z.enum(['yes', 'no', 'prompt']).default('yes'),
+      closeExisting: z.boolean().default(false),
+    },
+    (a) =>
+      proteus.openProteus(a.file, {
+        autoRecovery: a.autoRecovery,
+        closeExisting: a.closeExisting,
+      }),
     true,
   );
   tool(
@@ -152,9 +160,15 @@ if (app === 'keil') {
   const keyEnum = z.enum(
     Object.keys(ui.PROTEUS_KEY_MAP) as [ui.ProteusKey, ...ui.ProteusKey[]],
   );
+  const orientationEnum = z.enum(['default', 'mirror_x', 'mirror_y', 'rotate_cw', 'rotate_ccw']);
+  const probePointSchema = z.object({
+    name: z.string().min(1).max(48),
+    x: z.number().int().nonnegative(),
+    y: z.number().int().nonnegative(),
+  });
   tool(
     'proteus_clone_project',
-    'Safely copy a .pdsprj/.dsn project to <name>_<suffix>_<timestamp><ext> without overwriting or deleting the source. Supports optional destDir (inside allowedRoots) and mode="full" (full-project clone, *_ai_exp_*) or mode="module" (isolated sub-module sandbox, *_ai_sandbox_*).',
+    'Safely copy a .pdsprj/.dsn project without overwriting the source. By default writes into <projectDir>/ai_exp/ (or ai_sandbox/ for mode="module") so the project root stays clean; pass destDir to override. Supports autoRecovery and closeExisting when openAfter=true.',
     {
       file,
       suffix: z
@@ -164,8 +178,14 @@ if (app === 'keil') {
       openAfter: z.boolean().default(false),
       destDir: file.optional().describe('Optional destination directory inside allowedRoots'),
       mode: z.enum(['full', 'module']).default('full'),
+      autoRecovery: z.enum(['yes', 'no', 'prompt']).default('yes'),
+      closeExisting: z.boolean().default(false),
     },
-    (a) => proteus.cloneProject(a.file, a.suffix, a.openAfter, a.destDir, a.mode),
+    (a) =>
+      proteus.cloneProject(a.file, a.suffix, a.openAfter, a.destDir, a.mode, {
+        autoRecovery: a.autoRecovery,
+        closeExisting: a.closeExisting,
+      }),
     true,
   );
   tool(
@@ -180,14 +200,16 @@ if (app === 'keil') {
   );
   tool(
     'proteus_scan_canvas',
-    'Fast in-memory Live Observer (~50ms, zero PNG bloat by default): captures PrintWindow in RAM, detects Proteus dark-green wires along scanX/scanY lines, IC bounding boxes, live simulation logic pin dots (Red=HIGH, Blue=LOW, Gray=Hi-Z, Yellow=BUS CONTENTION), and ClipCursor state. Also returns a reusable 5-minute snapshotId for immediate clicks/batches. Set returnImage=true only if you want a cropped PNG image returned.',
+    'Fast in-memory Live Observer (~50ms, zero PNG bloat): captures PrintWindow in RAM, detects dark-green wires along scanX/scanY, deduplicated IC bounding boxes + exact red pin tips (pinTips) + gridPitchPx, live simulation logic pin dots (Red=HIGH, Blue=LOW, Gray=Hi-Z, Yellow=CONTENTION), named LOGICPROBE/pin states via probePoints (0/1/HIZ/CONTENTION without screenshots), and ClipCursor state. Returns reusable 5-minute snapshotId.',
     {
       pid,
       region: cropRect.optional(),
       scanX: z.array(z.number().int().nonnegative()).max(20).optional(),
       scanY: z.array(z.number().int().nonnegative()).max(20).optional(),
       icBoxes: z.boolean().default(true),
+      pinTips: z.boolean().optional(),
       logicDots: z.boolean().default(true),
+      probePoints: z.array(probePointSchema).max(32).optional(),
       captureMode: z.enum(['screen', 'window']).default('window'),
       returnImage: z.boolean().default(false),
     },
@@ -374,6 +396,7 @@ if (app === 'keil') {
         ),
       returnImage: z.boolean().default(false),
       allowDialog: z.boolean().default(false),
+      rescanAfter: z.boolean().default(false),
     },
     (a) =>
       ui.batch(
@@ -385,8 +408,173 @@ if (app === 'keil') {
         ),
         a.settleMs,
         false,
-        { returnImage: a.returnImage, allowDialog: a.allowDialog },
+        {
+          returnImage: a.returnImage,
+          allowDialog: a.allowDialog,
+          rescanAfter: a.rescanAfter,
+        },
       ),
+    true,
+  );
+  tool(
+    'proteus_setup_sheet',
+    'One-call sheet resize macro: invokes System/Set Sheet Sizes, picks preset (A4..A0 or User with width/height e.g. "24in"/"16in"), clicks OK, zooms to fit, and returns a fresh snapshotId.',
+    {
+      pid,
+      preset: z.enum(['A4', 'A3', 'A2', 'A1', 'A0', 'User']),
+      width: z.string().max(16).optional(),
+      height: z.string().max(16).optional(),
+      zoomFit: z.boolean().default(true),
+      rescanAfter: z.boolean().default(true),
+    },
+    (a) => proteus.setupSheet(a),
+    true,
+  );
+  tool(
+    'proteus_delete_items',
+    'One-call batch deletion macro: switches to Selection Mode, deletes 1..40 wires/components by point click or drag-box + Delete key, clears selection, and optionally rescans/audits netlist.',
+    {
+      snapshotId: z.string().uuid(),
+      items: z
+        .array(
+          z.discriminatedUnion('kind', [
+            z.object({
+              kind: z.literal('point'),
+              x: z.number().int().nonnegative(),
+              y: z.number().int().nonnegative(),
+            }),
+            z.object({
+              kind: z.literal('box'),
+              x: z.number().int().nonnegative(),
+              y: z.number().int().nonnegative(),
+              toX: z.number().int().nonnegative(),
+              toY: z.number().int().nonnegative(),
+              steps: z.number().int().min(2).max(25).default(6),
+            }),
+          ]),
+        )
+        .min(1)
+        .max(40),
+      settleMs: z.number().int().min(20).max(500).default(55),
+      rescanAfter: z.boolean().default(false),
+      verify: z.boolean().default(false),
+    },
+    (a) =>
+      proteus.deleteItems(a.snapshotId, a.items, {
+        settleMs: a.settleMs,
+        rescanAfter: a.rescanAfter,
+        verify: a.verify,
+      }),
+    true,
+  );
+  tool(
+    'proteus_place_terminals',
+    'High-speed macro: switches to Terminals Mode, selects terminalType, applies orientation (auto-resets to 0° in finally), places 1..50 terminals with canvas-edge auto-pan guard, switches to Selection Mode, and Unicode-labels all named terminals fail-fast in one in-PS pass (UniKey-proof!). Optional rescanAfter & verify.',
+    {
+      snapshotId: z.string().uuid(),
+      terminalType: z
+        .enum(['DEFAULT', 'GROUND', 'POWER', 'INPUT', 'OUTPUT', 'BIDIR', 'BUS'])
+        .default('DEFAULT'),
+      orientation: orientationEnum.default('default'),
+      items: z
+        .array(
+          z.object({
+            x: z.number().int().nonnegative(),
+            y: z.number().int().nonnegative(),
+            label: z.string().min(1).max(64).optional(),
+            labelOffsetX: z.number().int().min(-60).max(60).optional(),
+            labelOffsetY: z.number().int().min(-60).max(60).optional(),
+          }),
+        )
+        .min(1)
+        .max(50),
+      pickupPoint: z
+        .object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() })
+        .optional(),
+      settleMs: z.number().int().min(20).max(500).default(55),
+      guardCanvasEdge: z.boolean().default(true),
+      rescanAfter: z.boolean().default(false),
+      verify: z.boolean().default(false),
+    },
+    (a) => proteus.placeTerminals(a.snapshotId, a),
+    true,
+  );
+  tool(
+    'proteus_place_components',
+    'High-speed macro: switches to Component Mode, auto-picks device if missing from DEVICES, applies orientation (auto-resets in finally), places 1..30 instances with canvas-edge auto-pan guard, optionally clicks toggle offsets (e.g. setting LOGICSTATE=1), and returns to Selection Mode. Optional rescanAfter & verify.',
+    {
+      snapshotId: z.string().uuid(),
+      device: z
+        .string()
+        .max(40)
+        .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/),
+      autoPick: z.boolean().default(true),
+      orientation: orientationEnum.default('default'),
+      items: z
+        .array(
+          z.object({
+            x: z.number().int().nonnegative(),
+            y: z.number().int().nonnegative(),
+            toggleOffsetX: z.number().int().min(-80).max(80).optional(),
+            toggleOffsetY: z.number().int().min(-80).max(80).optional(),
+          }),
+        )
+        .min(1)
+        .max(30),
+      pickupPoint: z
+        .object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() })
+        .optional(),
+      settleMs: z.number().int().min(20).max(500).default(55),
+      guardCanvasEdge: z.boolean().default(true),
+      rescanAfter: z.boolean().default(false),
+      verify: z.boolean().default(false),
+    },
+    (a) => proteus.placeComponents(a.snapshotId, a),
+    true,
+  );
+  tool(
+    'proteus_sim_test',
+    'Zero-screenshot automated live simulation test runner: ensures simulation is running, executes 1..20 stimulus steps (clicks/waits/keys), reads named LOGICPROBE/pin states (0/1/HIZ/CONTENTION) in RAM via ScanCanvas, asserts yellowContention <= maxContention and expected probe values, and returns structured pass/fail report.',
+    {
+      pid,
+      snapshotId: z.string().uuid().optional(),
+      ensureRunning: z.boolean().default(true),
+      stopAfter: z.boolean().default(false),
+      probes: z.array(probePointSchema).min(1).max(32),
+      steps: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(80),
+            actions: z
+              .array(
+                z.discriminatedUnion('kind', [
+                  z.object({
+                    kind: z.literal('click'),
+                    x: z.number().int().nonnegative(),
+                    y: z.number().int().nonnegative(),
+                    button: z.enum(['left', 'right']).default('left'),
+                    double: z.boolean().default(false),
+                  }),
+                  z.object({ kind: z.literal('wait'), ms: z.number().int().min(10).max(3000) }),
+                  z.object({ kind: z.literal('key'), key: keyEnum }),
+                ]),
+              )
+              .max(30)
+              .optional(),
+            waitMs: z.number().int().min(0).max(5000).default(150),
+            expect: z
+              .record(
+                z.string(),
+                z.union([z.literal(0), z.literal(1), z.enum(['HIGH', 'LOW', 'HIZ'])]),
+              )
+              .optional(),
+            maxContention: z.number().int().min(0).max(50).default(0),
+          }),
+        )
+        .min(1)
+        .max(20),
+    },
+    (a) => proteus.simTest(a),
     true,
   );
   tool(

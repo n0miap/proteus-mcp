@@ -15,11 +15,22 @@ import {
   desktop,
   inspect,
   screenshot,
+  scanCanvas,
   keys,
   Control,
   Inspection,
   batch,
   snapshotTarget,
+  checkPoint,
+  assertSafeCanvasPoint,
+  listWindows,
+  closeWindow,
+  labelPoints,
+  pruneOldArtifacts,
+  PROTEUS_KEY_MAP,
+  ProteusKey,
+  BatchAction,
+  ProbePoint,
 } from './desktop.js';
 import { expandLayout, validateSignalPlan } from './layout.js';
 import { pollState } from './poll.js';
@@ -462,32 +473,151 @@ export async function simulation(
     ),
     evidence: 'native_menu_enable_state',
   };
+  void pruneOldArtifacts();
   return { ...result, receipt: await record('simulation', result) };
 }
 const projects = new Map<number, string>();
-export async function openProteus(file: string) {
+const SANDBOX_TITLE_RE = /_ai_(exp|sandbox)_|_ram_opt_|_sandbox_/i;
+const RECOVERY_DIALOG_RE = /recover|auto[- ]?save|backup|restore|crash|unsaved/i;
+
+export function titleMatchesProject(title: string | undefined, baseName: string): boolean {
+  if (!title || !baseName) return false;
+  const trimmed = title.trim();
+  const ideIdx = trimmed.search(/\s+-\s+Proteus\b/i);
+  const projectPart = (ideIdx >= 0 ? trimmed.slice(0, ideIdx) : trimmed).trim();
+  if (!projectPart) return false;
+  const stem = path.basename(projectPart).replace(/\.(pdsprj|dsn)$/i, '').trim();
+  return stem.toLowerCase() === baseName.trim().toLowerCase();
+}
+
+function isInsideDialog(c: Control, dlg: Control): boolean {
+  return (
+    c.x >= dlg.x - 2 &&
+    c.y >= dlg.y - 2 &&
+    c.x + c.width <= dlg.x + dlg.width + 2 &&
+    c.y + c.height <= dlg.y + dlg.height + 2
+  );
+}
+
+export type OpenProteusOptions = {
+  autoRecovery?: 'yes' | 'no' | 'prompt';
+  closeExisting?: boolean;
+};
+
+export async function openProteus(file: string, opts: OpenProteusOptions = {}) {
   file = await allowed(file);
   if (!/\.(pdsprj|dsn)$/i.test(file)) throw new Error('Expected Proteus project');
+  const autoRecovery = opts.autoRecovery ?? 'yes';
+  const closeExisting = opts.closeExisting ?? false;
+  const baseName = path.basename(file, path.extname(file));
+  const existing = await listWindows().catch(() => []);
+  const alreadyOpen = existing.find((w) => titleMatchesProject(w.title, baseName));
+  if (alreadyOpen) {
+    projects.set(alreadyOpen.pid, file);
+    const focused = await desktop('focus', { pid: alreadyOpen.pid }).catch(() => null);
+    return {
+      file,
+      pid: alreadyOpen.pid,
+      verified: Boolean(focused?.focused),
+      title: focused?.title ?? alreadyOpen.title,
+      reused: true,
+      verification: 'reused_open_window',
+    };
+  }
+  const closedExisting: { pid: number; title: string; method?: string }[] = [];
+  const otherOpenWindows: { pid: number; title: string }[] = [];
+  for (const w of existing) {
+    const isSandboxWin = SANDBOX_TITLE_RE.test(w.title || '');
+    if (closeExisting || isSandboxWin) {
+      let res = await closeWindow(w.pid, false).catch(() => ({ closed: false, pid: w.pid, method: 'wm_close' }));
+      if (!res.closed && isSandboxWin) {
+        res = await closeWindow(w.pid, true).catch(() => ({ closed: false, pid: w.pid, method: 'force' }));
+      }
+      if (res.closed) closedExisting.push({ pid: w.pid, title: w.title, method: res.method });
+      else otherOpenWindows.push(w);
+    } else {
+      otherOpenWindows.push(w);
+    }
+  }
   const pid = await launch(config.proteusExe, [file], path.dirname(file));
+  let autoRecoveryHandled: string | null = null;
+  let recoveryDialogPrompt: string | null = null;
   const opened = await pollState(
     async () => {
+      let cur: Inspection | null = null;
       try {
-        try {
-          return await inspect(pid);
-        } catch (e) {
-          if (!/Expected one visible .*found 0/.test(String(e))) throw e;
-          return await inspect();
-        }
+        cur = await inspect(pid, 'dialogs');
       } catch (e) {
-        if (/Expected one visible .*found 0/.test(String(e))) return null;
-        throw e;
+        if (!/Expected one visible .*found 0/.test(String(e))) throw e;
+        try {
+          const wins = await listWindows();
+          const matchedWin = wins.find(
+            (w) => w.pid === pid || titleMatchesProject(w.title, baseName),
+          );
+          if (matchedWin) cur = await inspect(matchedWin.pid, 'dialogs');
+        } catch {
+          return null;
+        }
       }
+      if (!cur) return null;
+      const modalDlg = cur.controls.find((c) => c.class === '#32770' && c.enabled);
+      if (modalDlg) {
+        const full = await inspect(cur.pid).catch(() => cur);
+        const insideModal = full.controls.filter((c) => isInsideDialog(c, modalDlg));
+        const textBlob = insideModal
+          .map((c) => `${c.name || ''} ${c.value || ''}`)
+          .join(' ');
+        if (RECOVERY_DIALOG_RE.test(modalDlg.name || '') || RECOVERY_DIALOG_RE.test(textBlob)) {
+          if (autoRecovery === 'prompt') {
+            recoveryDialogPrompt = modalDlg.name || 'Auto-Recovery';
+            return cur;
+          }
+          const btnPattern =
+            autoRecovery === 'no' ? /^(&?No|否|Cancel)$/i : /^(&?Yes|&?OK|是)$/i;
+          const btn = insideModal.find(
+            (c) =>
+              c.enabled &&
+              !c.offscreen &&
+              c.type === 'ControlType.Button' &&
+              btnPattern.test((c.name || '').trim()),
+          );
+          if (btn) {
+            await desktop('invoke', {
+              pid: cur.pid,
+              name: btn.name || undefined,
+              automationId: btn.automationId || undefined,
+              class: btn.class || undefined,
+              type: btn.type,
+            }).catch(async () => {
+              await keys(autoRecovery === 'no' ? 'n' : '{ENTER}', cur!.pid);
+            });
+          } else {
+            await keys(autoRecovery === 'no' ? 'n' : '{ENTER}', cur.pid);
+          }
+          autoRecoveryHandled = autoRecovery;
+          await delay(250);
+          return null;
+        }
+      }
+      return cur;
     },
-    (s) => !!s && (s.title ?? '').includes(path.basename(file, path.extname(file))),
-    // Cold starts can spend more than eight seconds loading Proteus before the title appears.
+    (s) =>
+      Boolean(recoveryDialogPrompt) ||
+      (!!s && dialogsClosed(s) && titleMatchesProject(s.title, baseName)),
     30000,
-    100,
+    150,
   );
+  if (recoveryDialogPrompt) {
+    return {
+      file,
+      pid: opened.value?.pid ?? pid,
+      verified: false,
+      recoveryDialog: recoveryDialogPrompt,
+      closedExisting,
+      otherOpenWindows,
+      note: 'Auto-Recovery dialog detected (autoRecovery="prompt"). Rerun with autoRecovery="yes" or "no".',
+    };
+  }
   if (opened.matched && opened.value) {
     projects.set(opened.value.pid, file);
     return {
@@ -495,10 +625,22 @@ export async function openProteus(file: string) {
       pid: opened.value.pid,
       verified: true,
       title: opened.value.title,
+      reused: false,
+      autoRecoveryHandled,
+      closedExisting,
+      otherOpenWindows,
       verification: 'window_title_after_launch',
     };
   }
-  return { file, pid, verified: false, note: 'Project launch requested; inspect UI for dialogs.' };
+  return {
+    file,
+    pid,
+    verified: false,
+    autoRecoveryHandled,
+    closedExisting,
+    otherOpenWindows,
+    note: 'Project launch requested; inspect UI for dialogs.',
+  };
 }
 export function isSandboxProject(file: string): boolean {
   const base = path.basename(file);
@@ -523,7 +665,13 @@ export async function saveProject(file: string, pid?: number, allowOriginal = fa
   if (!(s.title ?? '').includes(path.basename(file, path.extname(file))))
     throw new Error('Active project title changed');
   const old = await fs.stat(file);
-  const backup = file + '.bak.' + id();
+  const parent = path.dirname(file);
+  const rawBackupDir = /^(ai_exp|ai_sandbox|sandbox)$/i.test(path.basename(parent))
+    ? path.join(parent, 'backups')
+    : path.join(parent, 'ai_exp', 'backups');
+  const backupDir = await allowedDir(rawBackupDir);
+  await fs.mkdir(backupDir, { recursive: true });
+  const backup = path.join(backupDir, `${path.basename(file)}.bak.${id()}`);
   await fs.copyFile(file, backup);
   await menu('save', s.pid);
   const saved = await pollState(
@@ -681,7 +829,7 @@ export async function logs(pid?: number, openSimLog = false) {
 export async function labelWires(
   snapshotId: string,
   items: { x: number; y: number; label: string }[],
-  settleMs = 80,
+  settleMs = 50,
 ) {
   if (!items.length || items.length > 30) throw new Error('Expected 1..30 wire labels');
   const s = snapshotTarget(snapshotId);
@@ -691,92 +839,19 @@ export async function labelWires(
     name: 'Wire Label Mode',
     automationId: 'Item 4099',
   });
-  const results: { x: number; y: number; label: string; applied: boolean; error?: string }[] = [];
-  for (const item of items) {
-    try {
-      const clickRes = await desktop('click', {
-        pid: s.pid,
-        x: item.x,
-        y: item.y,
-        button: 'left',
-        double: false,
-        expectedX: s.bounds.x,
-        expectedY: s.bounds.y,
-        expectedWidth: s.bounds.width,
-        expectedHeight: s.bounds.height,
-      });
-      if (!clickRes?.inputSent || clickRes?.partial || clickRes?.failure) {
-        results.push({
-          ...item,
-          applied: false,
-          error: clickRes?.failure || 'Click input failed',
-        });
-        break;
-      }
-      const opened = await pollState(
-        () => inspect(s.pid, 'dialogs'),
-        (d) => d.controls.some((c) => c.class === '#32770' && c.enabled),
-        1200,
-        40,
-      );
-      const labelDlg = opened.value.controls.find((c) => c.class === '#32770' && c.enabled);
-      if (!opened.matched || !labelDlg) {
-        results.push({
-          ...item,
-          applied: false,
-          error: 'Edit Wire Label dialog did not open (missed wire?)',
-        });
-        continue;
-      }
-      if (!/Wire Label|Label|标号/i.test(labelDlg.name || '')) {
-        results.push({
-          ...item,
-          applied: false,
-          error: `Unexpected dialog "${labelDlg.name}" instead of Edit Wire Label`,
-        });
-        await keys('{ESC}', s.pid).catch(() => {});
-        break;
-      }
-      await desktop('text', { pid: s.pid, text: item.label });
-      await keys('{ENTER}', s.pid);
-      const closed = await pollState(
-        () => inspect(s.pid, 'dialogs'),
-        (d) => dialogsClosed(d),
-        1000,
-        40,
-      );
-      if (!closed.matched) {
-        await keys('{ESC}', s.pid).catch(() => {});
-        results.push({
-          ...item,
-          applied: false,
-          error: 'Edit Wire Label dialog did not close after Enter',
-        });
-        break;
-      }
-      if (settleMs > 0) await delay(settleMs);
-      results.push({ ...item, applied: true });
-    } catch (e) {
-      results.push({
-        ...item,
-        applied: false,
-        error: e instanceof Error ? e.message : String(e),
-      });
-      await keys('{ESC}', s.pid).catch(() => {});
-      break;
-    }
+  try {
+    return await labelPoints(
+      snapshotId,
+      items.map((it) => ({ ...it, double: false })),
+      { dialogPattern: 'Wire Label|Label|标号', settleMs },
+    );
+  } finally {
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    }).catch(() => {});
   }
-  await desktop('click_control', {
-    pid: s.pid,
-    name: 'Selection Mode',
-    automationId: 'Item 4096',
-  }).catch(() => {});
-  return {
-    snapshotId,
-    labeled: results.filter((r) => r.applied).length,
-    total: items.length,
-    results,
-  };
 }
 
 export { parseSdf, auditNetlist } from './netlist.js';
@@ -859,6 +934,7 @@ export async function exportNetlist(pid?: number, output?: string) {
     }
     await fs.copyFile(sdfPath, destination);
   }
+  void pruneOldArtifacts();
   return { ...parsed, sdfPath: destination, sha256: hash(data) };
 }
 
@@ -895,6 +971,7 @@ export async function cloneProject(
   openAfter = false,
   destDir?: string,
   mode: 'full' | 'module' = 'full',
+  openOpts: OpenProteusOptions = {},
 ) {
   file = await allowed(file);
   if (!/\.(pdsprj|dsn)$/i.test(file)) throw new Error('Expected .pdsprj or .dsn project file');
@@ -903,15 +980,21 @@ export async function cloneProject(
     throw new Error('Invalid suffix; use 1..32 alphanumeric, underscore, or hyphen characters');
   const ext = path.extname(file);
   const base = path.basename(file, ext);
-  let targetDir = path.dirname(file);
+  let targetDir: string;
   if (destDir) {
     targetDir = await allowedDir(destDir);
-    await fs.mkdir(targetDir, { recursive: true });
+  } else {
+    const parent = path.dirname(file);
+    const defaultSub = mode === 'module' ? 'ai_sandbox' : 'ai_exp';
+    targetDir = /^(ai_exp|ai_sandbox|sandbox)$/i.test(path.basename(parent))
+      ? parent
+      : await allowedDir(path.join(parent, defaultSub));
   }
+  await fs.mkdir(targetDir, { recursive: true });
   const dest = path.join(targetDir, `${base}_${effectiveSuffix}_${formatTimestamp()}${ext}`);
   await fs.copyFile(file, dest, fsConstants.COPYFILE_EXCL);
   if (!openAfter) return { source: file, clone: dest, mode };
-  const opened = await openProteus(dest);
+  const opened = await openProteus(dest, openOpts);
   return { source: file, clone: dest, mode, opened };
 }
 
@@ -1126,4 +1209,639 @@ export async function wireAndVerify(
   } catch (error) {
     return { ...result, verified: false, verificationError: String(error), note };
   }
+}
+
+export type Orientation = 'default' | 'mirror_x' | 'mirror_y' | 'rotate_cw' | 'rotate_ccw';
+
+const ORIENTATION_CONTROLS: Record<
+  Exclude<Orientation, 'default'>,
+  { apply: { name: string; automationId: string }; reset: { name: string; automationId: string } }
+> = {
+  mirror_x: {
+    apply: { name: 'X-Mirror', automationId: 'Item 278' },
+    reset: { name: 'X-Mirror', automationId: 'Item 278' },
+  },
+  mirror_y: {
+    apply: { name: 'Y-Mirror', automationId: 'Item 279' },
+    reset: { name: 'Y-Mirror', automationId: 'Item 279' },
+  },
+  rotate_cw: {
+    apply: { name: 'Rotate Clockwise', automationId: 'Item 277' },
+    reset: { name: 'Rotate Anti-Clockwise', automationId: 'Item 276' },
+  },
+  rotate_ccw: {
+    apply: { name: 'Rotate Anti-Clockwise', automationId: 'Item 276' },
+    reset: { name: 'Rotate Clockwise', automationId: 'Item 277' },
+  },
+};
+
+export type SetupSheetOptions = {
+  pid?: number;
+  preset: 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'User';
+  width?: string;
+  height?: string;
+  zoomFit?: boolean;
+  rescanAfter?: boolean;
+};
+
+const SHEET_RADIO_IDS: Record<SetupSheetOptions['preset'], string> = {
+  A4: '256',
+  A3: '257',
+  A2: '258',
+  A1: '259',
+  A0: '260',
+  User: '261',
+};
+
+export async function setupSheet(opts: SetupSheetOptions) {
+  if (opts.preset === 'User') {
+    const dimRe = /^\d+(?:\.\d+)?\s*(?:in|mm|cm|th)?$/i;
+    if (!opts.width || !opts.height || !dimRe.test(opts.width) || !dimRe.test(opts.height)) {
+      throw new Error('preset="User" requires valid width and height (e.g. "24in", "16in")');
+    }
+  }
+  const initial = await inspect(opts.pid, 'dialogs');
+  noDialog(initial);
+  const targetPid = initial.pid;
+  await proteusMenu(targetPid, 'invoke', 'Set Sheet Sizes');
+  const opened = await pollState(
+    () => inspect(targetPid, 'dialogs'),
+    (d) => d.controls.some((c) => c.class === '#32770' && c.enabled),
+    2000,
+    50,
+  );
+  if (!opened.matched) throw new Error('Sheet Size Configuration dialog did not open');
+  try {
+    await desktop('click_control', {
+      pid: targetPid,
+      automationId: SHEET_RADIO_IDS[opts.preset],
+      class: 'Button',
+    });
+    if (opts.preset === 'User') {
+      const wRes = await desktop('set_value', {
+        pid: targetPid,
+        automationId: '3073',
+        class: 'Edit',
+        value: opts.width!,
+      });
+      const hRes = await desktop('set_value', {
+        pid: targetPid,
+        automationId: '3329',
+        class: 'Edit',
+        value: opts.height!,
+      });
+      if (!wRes.verified || !hRes.verified) {
+        throw new Error(`Sheet size value verification failed (width=${wRes.value}, height=${hRes.value})`);
+      }
+    }
+    await desktop('invoke', { pid: targetPid, automationId: '1', name: 'OK', class: 'Button' });
+    const closed = await pollState(
+      () => inspect(targetPid, 'dialogs'),
+      (d) => dialogsClosed(d),
+      2000,
+      50,
+    );
+    if (!closed.matched) throw new Error('Sheet Size Configuration dialog did not close after OK');
+  } catch (e) {
+    await keys('{ESC}', targetPid).catch(() => {});
+    throw e;
+  }
+  if (opts.zoomFit !== false) {
+    await keys(PROTEUS_KEY_MAP.zoom_fit, targetPid);
+    await delay(120);
+  }
+  const out: any = {
+    pid: targetPid,
+    preset: opts.preset,
+    ...(opts.preset === 'User' ? { width: opts.width, height: opts.height } : {}),
+    zoomFit: opts.zoomFit !== false,
+    verified: true,
+  };
+  if (opts.rescanAfter !== false) {
+    const scan = await scanCanvas({
+      pid: targetPid,
+      icBoxes: true,
+      pinTips: false,
+      logicDots: false,
+      returnImage: false,
+    });
+    out.snapshotId = scan.snapshotId;
+    out.icBoxes = scan.icBoxes;
+  }
+  return out;
+}
+
+export type DeleteItem =
+  | { kind: 'point'; x: number; y: number }
+  | { kind: 'box'; x: number; y: number; toX: number; toY: number; steps?: number };
+
+export async function deleteItems(
+  snapshotId: string,
+  items: DeleteItem[],
+  opts: { settleMs?: number; rescanAfter?: boolean; verify?: boolean } = {},
+) {
+  if (!items.length || items.length > 40) throw new Error('Expected 1..40 delete items');
+  const s = snapshotTarget(snapshotId);
+  for (const item of items) {
+    checkPoint(item.x, item.y, s.bounds);
+    if (item.kind === 'box') checkPoint(item.toX, item.toY, s.bounds);
+  }
+  noDialog(await inspect(s.pid, 'dialogs'));
+  await desktop('click_control', {
+    pid: s.pid,
+    name: 'Selection Mode',
+    automationId: 'Item 4096',
+  });
+  const settleMs = opts.settleMs ?? 55;
+  let deleted = 0;
+  let failedAt = -1;
+  let failure: string | undefined;
+  const chunkSize = 18; // 18 * 2 = 36 actions <= 40
+  for (let start = 0; start < items.length; start += chunkSize) {
+    const slice = items.slice(start, start + chunkSize);
+    const actions: BatchAction[] = [];
+    for (const item of slice) {
+      if (item.kind === 'point') {
+        actions.push({ kind: 'click', x: item.x, y: item.y, button: 'left', double: false });
+      } else {
+        actions.push({
+          kind: 'drag',
+          x: item.x,
+          y: item.y,
+          toX: item.toX,
+          toY: item.toY,
+          button: 'left',
+          steps: item.steps ?? 6,
+        });
+      }
+      actions.push({ kind: 'key', keys: PROTEUS_KEY_MAP.delete });
+    }
+    const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
+    deleted += Math.floor((res.completed ?? 0) / 2);
+    if (res.partial) {
+      failedAt = start + Math.floor((res.completed ?? 0) / 2);
+      failure = res.failure;
+      break;
+    }
+  }
+  await keys('{ESC}', s.pid).catch(() => {});
+  const out: any = {
+    snapshotId,
+    deleted,
+    total: items.length,
+    failedAt,
+    ...(failure ? { failure } : {}),
+    verified: failedAt === -1,
+  };
+  if (opts.rescanAfter && failedAt === -1) {
+    const scan = await scanCanvas({
+      pid: s.pid,
+      icBoxes: true,
+      pinTips: false,
+      logicDots: false,
+      returnImage: false,
+    });
+    out.snapshotId = scan.snapshotId;
+    out.rescan = scan;
+  }
+  if (opts.verify && failedAt === -1) {
+    out.audit = await auditCircuit(s.pid);
+  }
+  return out;
+}
+
+export type PlaceTerminalItem = {
+  x: number;
+  y: number;
+  label?: string;
+  labelOffsetX?: number;
+  labelOffsetY?: number;
+};
+
+export type PlaceTerminalsOptions = {
+  terminalType?: 'DEFAULT' | 'GROUND' | 'POWER' | 'INPUT' | 'OUTPUT' | 'BIDIR' | 'BUS';
+  orientation?: Orientation;
+  items: PlaceTerminalItem[];
+  pickupPoint?: { x: number; y: number };
+  settleMs?: number;
+  guardCanvasEdge?: boolean;
+  rescanAfter?: boolean;
+  verify?: boolean;
+};
+
+function defaultPickupPoint(bounds: Inspection['bounds']) {
+  return {
+    x: Math.max(220, Math.min(bounds.width - 80, Math.round(bounds.width * 0.52))),
+    y: Math.max(180, Math.min(bounds.height - 120, Math.round(bounds.height * 0.28))),
+  };
+}
+
+export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOptions) {
+  const items = opts.items;
+  if (!items.length || items.length > 50) throw new Error('Expected 1..50 terminal items');
+  const s = snapshotTarget(snapshotId);
+  const terminalType = opts.terminalType ?? 'DEFAULT';
+  const orientation: Orientation = opts.orientation ?? 'default';
+  const guardEdge = opts.guardCanvasEdge !== false;
+  const pickup = opts.pickupPoint ?? defaultPickupPoint(s.bounds);
+  const defOffX = orientation === 'mirror_x' ? 6 : orientation === 'default' ? -6 : 0;
+  const defOffY = orientation === 'rotate_cw' ? 6 : orientation === 'rotate_ccw' ? -6 : 0;
+  if (guardEdge) {
+    assertSafeCanvasPoint(pickup.x, pickup.y, s.bounds);
+    for (const it of items) assertSafeCanvasPoint(it.x, it.y, s.bounds);
+  } else {
+    checkPoint(pickup.x, pickup.y, s.bounds);
+    for (const it of items) checkPoint(it.x, it.y, s.bounds);
+  }
+  for (const it of items) {
+    if (typeof it.label === 'string' && it.label.trim().length > 0) {
+      checkPoint(it.x + (it.labelOffsetX ?? defOffX), it.y + (it.labelOffsetY ?? defOffY), s.bounds);
+    }
+  }
+  noDialog(await inspect(s.pid, 'dialogs'));
+  await desktop('click_control', {
+    pid: s.pid,
+    name: 'Terminals Mode',
+    automationId: 'Item 4112',
+  });
+  await desktop('click_control', {
+    pid: s.pid,
+    name: terminalType,
+    type: 'ControlType.ListItem',
+  });
+  let orientationApplied = false;
+  let placed = 0;
+  let failedAt = -1;
+  let failure: string | undefined;
+  try {
+    if (orientation !== 'default') {
+      await desktop('click_control', { pid: s.pid, ...ORIENTATION_CONTROLS[orientation].apply });
+      orientationApplied = true;
+    }
+    const settleMs = opts.settleMs ?? 55;
+    const chunkSize = 18;
+    for (let start = 0; start < items.length; start += chunkSize) {
+      const slice = items.slice(start, start + chunkSize);
+      const actions: BatchAction[] = [];
+      for (const it of slice) {
+        actions.push({ kind: 'click', x: pickup.x, y: pickup.y, button: 'left', double: false });
+        actions.push({ kind: 'click', x: it.x, y: it.y, button: 'left', double: false });
+      }
+      const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
+      placed += Math.floor((res.completed ?? 0) / 2);
+      if (res.partial) {
+        failedAt = start + Math.floor((res.completed ?? 0) / 2);
+        failure = res.failure;
+        break;
+      }
+    }
+  } finally {
+    await keys('{ESC}', s.pid).catch(() => {});
+    if (orientationApplied && orientation !== 'default') {
+      await desktop('click_control', {
+        pid: s.pid,
+        ...ORIENTATION_CONTROLS[orientation].reset,
+      }).catch(() => {});
+    }
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    }).catch(() => {});
+  }
+  let labeled = 0;
+  let labelResults: any[] | undefined;
+  if (failedAt === -1) {
+    const toLabel = items
+      .map((it, idx) => ({ it, idx }))
+      .filter(({ it }) => typeof it.label === 'string' && it.label.trim().length > 0);
+    if (toLabel.length > 0) {
+      const lblRes = await labelPoints(
+        snapshotId,
+        toLabel.map(({ it }) => ({
+          x: it.x + (it.labelOffsetX ?? defOffX),
+          y: it.y + (it.labelOffsetY ?? defOffY),
+          label: it.label!.trim(),
+          double: true,
+        })),
+        { dialogPattern: 'Terminal|Label|标号', settleMs: opts.settleMs ?? 50 },
+      );
+      labeled = lblRes.labeled ?? 0;
+      labelResults = lblRes.results;
+      if (lblRes.failedAt !== -1) {
+        failedAt = toLabel[lblRes.failedAt]?.idx ?? lblRes.failedAt;
+        failure = lblRes.results?.[lblRes.failedAt]?.error ?? 'Terminal labeling failed';
+      }
+    }
+  }
+  const out: any = {
+    snapshotId,
+    terminalType,
+    orientation,
+    placed,
+    labeled,
+    total: items.length,
+    failedAt,
+    ...(failure ? { failure } : {}),
+    ...(labelResults ? { labelResults } : {}),
+    verified: failedAt === -1,
+  };
+  if (opts.rescanAfter && failedAt === -1) {
+    const scan = await scanCanvas({
+      pid: s.pid,
+      icBoxes: true,
+      pinTips: false,
+      logicDots: false,
+      returnImage: false,
+    });
+    out.snapshotId = scan.snapshotId;
+    out.rescan = scan;
+  }
+  if (opts.verify && failedAt === -1) {
+    out.audit = await auditCircuit(s.pid);
+  }
+  return out;
+}
+
+export type PlaceComponentItem = {
+  x: number;
+  y: number;
+  toggleOffsetX?: number;
+  toggleOffsetY?: number;
+};
+
+export type PlaceComponentsOptions = {
+  device: string;
+  autoPick?: boolean;
+  orientation?: Orientation;
+  items: PlaceComponentItem[];
+  pickupPoint?: { x: number; y: number };
+  settleMs?: number;
+  guardCanvasEdge?: boolean;
+  rescanAfter?: boolean;
+  verify?: boolean;
+};
+
+export async function placeComponents(snapshotId: string, opts: PlaceComponentsOptions) {
+  const items = opts.items;
+  if (!items.length || items.length > 30) throw new Error('Expected 1..30 component items');
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$/.test(opts.device)) {
+    throw new Error('Invalid device name');
+  }
+  const s = snapshotTarget(snapshotId);
+  const orientation: Orientation = opts.orientation ?? 'default';
+  const guardEdge = opts.guardCanvasEdge !== false;
+  const pickup = opts.pickupPoint ?? defaultPickupPoint(s.bounds);
+  if (guardEdge) {
+    assertSafeCanvasPoint(pickup.x, pickup.y, s.bounds);
+    for (const it of items) assertSafeCanvasPoint(it.x, it.y, s.bounds);
+  } else {
+    checkPoint(pickup.x, pickup.y, s.bounds);
+    for (const it of items) checkPoint(it.x, it.y, s.bounds);
+  }
+  const toToggle = items
+    .map((it, idx) => ({ it, idx }))
+    .filter(({ it }) => it.toggleOffsetX !== undefined || it.toggleOffsetY !== undefined);
+  for (const { it } of toToggle) {
+    checkPoint(it.x + (it.toggleOffsetX ?? 0), it.y + (it.toggleOffsetY ?? 0), s.bounds);
+  }
+  noDialog(await inspect(s.pid, 'dialogs'));
+  await desktop('click_control', {
+    pid: s.pid,
+    name: 'Component Mode',
+    automationId: 'Item 4097',
+  });
+  const devList = deviceItems(await inspect(s.pid, 'devices'));
+  let picked = false;
+  if (!devList.some((d) => d.name.toLowerCase() === opts.device.toLowerCase())) {
+    if (opts.autoPick === false) {
+      throw new Error(`Device "${opts.device}" is not in DEVICES list and autoPick=false`);
+    }
+    const pickRes = await pickDevices(s.pid, [opts.device]);
+    if (!pickRes.verified) {
+      throw new Error(
+        (pickRes as any).error || `Failed to pick device "${opts.device}" in Proteus`,
+      );
+    }
+    picked = true;
+  }
+  await desktop('click_control', {
+    pid: s.pid,
+    name: opts.device,
+    type: 'ControlType.ListItem',
+  });
+  let orientationApplied = false;
+  let placed = 0;
+  let failedAt = -1;
+  let failure: string | undefined;
+  try {
+    if (orientation !== 'default') {
+      await desktop('click_control', { pid: s.pid, ...ORIENTATION_CONTROLS[orientation].apply });
+      orientationApplied = true;
+    }
+    const settleMs = opts.settleMs ?? 55;
+    const chunkSize = 18;
+    for (let start = 0; start < items.length; start += chunkSize) {
+      const slice = items.slice(start, start + chunkSize);
+      const actions: BatchAction[] = [];
+      for (const it of slice) {
+        actions.push({ kind: 'click', x: pickup.x, y: pickup.y, button: 'left', double: false });
+        actions.push({ kind: 'click', x: it.x, y: it.y, button: 'left', double: false });
+      }
+      const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
+      placed += Math.floor((res.completed ?? 0) / 2);
+      if (res.partial) {
+        failedAt = start + Math.floor((res.completed ?? 0) / 2);
+        failure = res.failure;
+        break;
+      }
+    }
+  } finally {
+    await keys('{ESC}', s.pid).catch(() => {});
+    if (orientationApplied && orientation !== 'default') {
+      await desktop('click_control', {
+        pid: s.pid,
+        ...ORIENTATION_CONTROLS[orientation].reset,
+      }).catch(() => {});
+    }
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    }).catch(() => {});
+  }
+  let toggled = 0;
+  if (failedAt === -1 && toToggle.length > 0) {
+    const toggleActions: BatchAction[] = toToggle.map(({ it }) => ({
+      kind: 'click',
+      x: it.x + (it.toggleOffsetX ?? 0),
+      y: it.y + (it.toggleOffsetY ?? 0),
+      button: 'left',
+      double: false,
+    }));
+    const tRes = await batch(snapshotId, toggleActions, opts.settleMs ?? 80, false, {
+      returnImage: false,
+    });
+    toggled = tRes.completed ?? 0;
+    if (tRes.partial) {
+      failure = tRes.failure;
+      failedAt = toToggle[toggled]?.idx ?? toggled;
+    }
+  }
+  const out: any = {
+    snapshotId,
+    device: opts.device,
+    picked,
+    orientation,
+    placed,
+    toggled,
+    total: items.length,
+    failedAt,
+    ...(failure ? { failure } : {}),
+    verified: failedAt === -1,
+  };
+  if (opts.rescanAfter && failedAt === -1) {
+    const scan = await scanCanvas({
+      pid: s.pid,
+      icBoxes: true,
+      pinTips: false,
+      logicDots: false,
+      returnImage: false,
+    });
+    out.snapshotId = scan.snapshotId;
+    out.rescan = scan;
+  }
+  if (opts.verify && failedAt === -1) {
+    out.audit = await auditCircuit(s.pid);
+  }
+  return out;
+}
+
+export type SimTestStep = {
+  name: string;
+  actions?: (
+    | { kind: 'click'; x: number; y: number; button?: 'left' | 'right'; double?: boolean }
+    | { kind: 'wait'; ms: number }
+    | { kind: 'key'; key: ProteusKey }
+  )[];
+  waitMs?: number;
+  expect?: Record<string, 0 | 1 | 'HIGH' | 'LOW' | 'HIZ'>;
+  maxContention?: number;
+};
+
+export type SimTestOptions = {
+  pid?: number;
+  snapshotId?: string;
+  ensureRunning?: boolean;
+  stopAfter?: boolean;
+  probes: ProbePoint[];
+  steps: SimTestStep[];
+};
+
+export function normalizeExpectedLogic(v: 0 | 1 | 'HIGH' | 'LOW' | 'HIZ'): 0 | 1 | 'HIZ' {
+  if (v === 'HIGH' || v === 1) return 1;
+  if (v === 'LOW' || v === 0) return 0;
+  return 'HIZ';
+}
+
+export async function simTest(opts: SimTestOptions) {
+  if (!opts.probes.length || opts.probes.length > 32) throw new Error('Expected 1..32 probes');
+  if (!opts.steps.length || opts.steps.length > 20) throw new Error('Expected 1..20 test steps');
+  let targetPid = opts.pid;
+  let activeSnapshotId = opts.snapshotId;
+  if (activeSnapshotId) {
+    targetPid = snapshotTarget(activeSnapshotId).pid;
+  }
+  const status = await simulation('status', targetPid, false);
+  targetPid = status.pid;
+  let startedByTest = false;
+  if (opts.ensureRunning !== false && status.state !== 'running') {
+    const started = await simulation('start', targetPid, false);
+    if (!started.verified || started.state !== 'running') {
+      throw new Error(
+        `Failed to start simulation before sim_test (state=${started.state}, verified=${started.verified})`,
+      );
+    }
+    startedByTest = true;
+    await delay(250);
+  }
+  const stepResults: any[] = [];
+  let currentSnapshotId: string = activeSnapshotId ?? '';
+  try {
+    if (!currentSnapshotId) {
+      const initScan = await scanCanvas({
+        pid: targetPid,
+        icBoxes: false,
+        pinTips: false,
+        logicDots: false,
+        returnImage: false,
+      });
+      currentSnapshotId = initScan.snapshotId;
+    }
+    for (const step of opts.steps) {
+      if (step.actions?.length) {
+        const mapped: BatchAction[] = step.actions.map((a) =>
+          a.kind === 'key' ? { kind: 'key', keys: PROTEUS_KEY_MAP[a.key] } : a,
+        );
+        const bRes = await batch(currentSnapshotId, mapped, 80, false, { returnImage: false });
+        if (bRes.partial) {
+          stepResults.push({
+            name: step.name,
+            passed: false,
+            error: bRes.failure || 'Step actions partially failed',
+          });
+          break;
+        }
+      }
+      const waitMs = step.waitMs ?? 150;
+      if (waitMs > 0) await delay(waitMs);
+      const scan = await scanCanvas({
+        pid: targetPid,
+        icBoxes: false,
+        pinTips: false,
+        logicDots: true,
+        probePoints: opts.probes,
+        returnImage: false,
+      });
+      currentSnapshotId = scan.snapshotId;
+      const yellow = scan.logicDots?.yellowContention ?? 0;
+      const maxContention = step.maxContention ?? 0;
+      const mismatches: { probe: string; expected: 0 | 1 | 'HIZ'; actual: any }[] = [];
+      if (step.expect) {
+        for (const [probeName, expRaw] of Object.entries(step.expect)) {
+          const expected = normalizeExpectedLogic(expRaw);
+          const actual = scan.probeValues?.[probeName] ?? 'UNKNOWN';
+          if (actual !== expected) {
+            mismatches.push({ probe: probeName, expected, actual });
+          }
+        }
+      }
+      const passed = yellow <= maxContention && mismatches.length === 0;
+      stepResults.push({
+        name: step.name,
+        passed,
+        yellowContention: yellow,
+        redHigh: scan.logicDots?.redHigh ?? 0,
+        blueLow: scan.logicDots?.blueLow ?? 0,
+        grayHiZ: scan.logicDots?.grayHiZ ?? 0,
+        ...(yellow > 0 ? { contentionPoints: scan.logicDots?.contentionPoints ?? [] } : {}),
+        probes: scan.probeValues ?? {},
+        ...(mismatches.length ? { mismatches } : {}),
+      });
+    }
+  } finally {
+    if (opts.stopAfter && (startedByTest || status.state === 'running')) {
+      await simulation('stop', targetPid, false).catch(() => {});
+    }
+  }
+  const passedSteps = stepResults.filter((s) => s.passed).length;
+  return {
+    pid: targetPid,
+    snapshotId: currentSnapshotId,
+    passed: passedSteps === opts.steps.length && stepResults.length === opts.steps.length,
+    totalSteps: opts.steps.length,
+    passedSteps,
+    failedSteps: opts.steps.length - passedSteps,
+    steps: stepResults,
+  };
 }

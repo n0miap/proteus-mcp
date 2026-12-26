@@ -92,12 +92,34 @@ test('native DPI initialization runs before coordinate queries', async () => {
   assert.equal(r.dpiAware, true);
   assert.ok(r.width > 0 && r.height > 0);
 });
-test('ScanCanvas detects odd-row 1px IC box, wire scan, yellow dot and ignores >200px gray block', async () => {
+test('ScanCanvas detects deduplicated IC box, pin tips, gridPitchPx, blue/red/yellow dots, probes and ignores >200px gray block', async () => {
   const r = await desktop('scan_probe');
   assert.equal(r.icBoxes.length, 1);
-  assert.equal(r.icBoxes[0].x, 10);
+  assert.equal(r.icBoxes[0].x, 24);
   assert.equal(r.icBoxes[0].y, 11);
-  assert.deepEqual(r.wires.verticalScans['60'], [25]);
+  assert.equal(r.icBoxes[0].pins.left.length, 2);
+  assert.equal(r.icBoxes[0].pins.left[0].x, 12);
+  assert.equal(r.icBoxes[0].pins.right.length, 1);
+  assert.equal(r.icBoxes[0].pins.right[0].x, 66);
+  assert.equal(r.gridPitchPx, 12);
+  assert.deepEqual(r.wires.verticalScans['88'], [25]);
   assert.equal(r.logicDots.yellowContention, 1);
+  assert.equal(r.logicDots.blueLow, 1);
+  assert.equal(r.logicDots.redHigh, 1);
   assert.equal(r.logicDots.grayHiZ, 0);
+  assert.equal(r.probes.length, 3);
+  assert.equal(r.probes[0].state, 'CONTENTION');
+  assert.equal(r.probes[1].state, 'LOW');
+  assert.equal(r.probes[1].value, 0);
+  assert.equal(r.probes[2].state, 'HIGH');
+  assert.equal(r.probes[2].value, 1);
+});
+test('desktop.ps1 uses SendUnicodeText (KEYEVENTF_UNICODE) for text/type/label_points (UniKey-proof)', async () => {
+  const script = await fs.readFile(path.join(ROOT, 'scripts/desktop.ps1'), 'utf8');
+  assert.match(script, /public static void SendUnicodeText/);
+  assert.match(script, /'label_points'/);
+  assert.match(script, /'list_windows'/);
+  assert.match(script, /'close_window'/);
+  assert.doesNotMatch(script, /\$escaped=\(\[string\]\$r\.text/);
+  assert.doesNotMatch(script, /\$escaped=\(\[string\]\$step\.text/);
 });

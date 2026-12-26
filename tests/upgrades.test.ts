@@ -11,8 +11,10 @@ import {
   isSandboxProject,
   validateFirmwareFile,
   assertSweepAllowed,
+  normalizeExpectedLogic,
+  titleMatchesProject,
 } from '../src/proteus.js';
-import type { Inspection } from '../src/desktop.js';
+import { assertSafeCanvasPoint, type Inspection } from '../src/desktop.js';
 
 const testRoot = process.env.EDA_MCP_TEST_ROOT || path.join(ROOT, 'examples');
 
@@ -179,23 +181,61 @@ test('listComponentProperties handles 125% DPI slight Y offset and ignores separ
   ]);
 });
 
-test('cloneProject creates timestamped copy inside allowedRoots without touching source', async () => {
+test('cloneProject defaults to ai_exp subfolder without touching source or double-nesting', async () => {
   await fs.mkdir(testRoot, { recursive: true });
   const src = path.join(testRoot, 'clone_src.pdsprj');
   await fs.writeFile(src, 'proteus-dummy');
   let cloned = '';
+  let nested = '';
   try {
     const res = await cloneProject(src, 'ai_exp', false);
     cloned = res.clone;
+    assert.equal(path.basename(path.dirname(cloned)), 'ai_exp');
     assert.match(path.basename(cloned), /^clone_src_ai_exp_\d{8}-\d{6}\.pdsprj$/);
     assert.equal(await fs.readFile(cloned, 'utf8'), 'proteus-dummy');
     assert.equal(await fs.readFile(src, 'utf8'), 'proteus-dummy');
+    // Cloning a file already inside ai_exp/ must NOT create ai_exp/ai_exp/
+    const res2 = await cloneProject(cloned, 'ai_exp2', false);
+    nested = res2.clone;
+    assert.equal(path.dirname(nested), path.dirname(cloned));
     await assert.rejects(cloneProject(src, '../bad', false), /Invalid suffix/);
     await assert.rejects(cloneProject(path.join(ROOT, 'package.json'), 'ai_exp', false), /outside/);
   } finally {
     await fs.unlink(src).catch(() => {});
     if (cloned) await fs.unlink(cloned).catch(() => {});
+    if (nested) await fs.unlink(nested).catch(() => {});
+    await fs.rm(path.join(testRoot, 'ai_exp'), { recursive: true, force: true }).catch(() => {});
   }
+});
+
+test('assertSafeCanvasPoint guards against auto-pan edges and normalizeExpectedLogic maps values', () => {
+  const bounds = { x: -9, y: -9, width: 1938, height: 1038 };
+  assert.doesNotThrow(() => assertSafeCanvasPoint(500, 400, bounds));
+  assert.throws(() => assertSafeCanvasPoint(170, 400, bounds), /auto-pan/);
+  assert.throws(() => assertSafeCanvasPoint(1905, 400, bounds), /auto-pan/);
+  assert.throws(() => assertSafeCanvasPoint(500, 140, bounds), /auto-pan/);
+  assert.throws(() => assertSafeCanvasPoint(500, 975, bounds), /auto-pan/);
+  assert.equal(normalizeExpectedLogic(1), 1);
+  assert.equal(normalizeExpectedLogic('HIGH'), 1);
+  assert.equal(normalizeExpectedLogic(0), 0);
+  assert.equal(normalizeExpectedLogic('LOW'), 0);
+  assert.equal(normalizeExpectedLogic('HIZ'), 'HIZ');
+  assert.equal(
+    titleMatchesProject('ram - Proteus 8 Professional - Schematic Capture', 'ram'),
+    true,
+  );
+  assert.equal(
+    titleMatchesProject('ram_ai_exp_20261226-160000 - Proteus 8 Professional - Schematic Capture', 'ram'),
+    false,
+  );
+  assert.equal(
+    titleMatchesProject('8bit computer - Proteus 8 Professional - Schematic Capture', 'pro'),
+    false,
+  );
+  assert.equal(
+    titleMatchesProject('8bit computer.pdsprj - Proteus 8 Professional', '8bit computer'),
+    true,
+  );
 });
 
 test('validateFirmwareFile accepts valid HEX/ELF and rejects bad content or paths', async () => {

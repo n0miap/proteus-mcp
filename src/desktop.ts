@@ -135,17 +135,24 @@ export const PROTEUS_KEY_MAP = {
   right: '{RIGHT}',
 } as const;
 export type ProteusKey = keyof typeof PROTEUS_KEY_MAP;
-async function pruneOldScreenshots() {
+async function pruneArtifactGroup(pattern: RegExp, maxKeep: number) {
+  const entries = (await fs.readdir(ARTIFACTS))
+    .filter((f) => pattern.test(f))
+    .map((f) => path.join(ARTIFACTS, f));
+  if (entries.length <= maxKeep) return;
+  const withStat = await Promise.all(
+    entries.map(async (p) => ({ p, m: (await fs.stat(p).catch(() => null))?.mtimeMs ?? 0 })),
+  );
+  withStat.sort((a, b) => b.m - a.m);
+  await Promise.all(withStat.slice(maxKeep).map((x) => fs.unlink(x.p).catch(() => {})));
+}
+export async function pruneOldArtifacts() {
   try {
-    const entries = (await fs.readdir(ARTIFACTS))
-      .filter((f) => /^screen-[0-9a-f-]+\.png$/i.test(f))
-      .map((f) => path.join(ARTIFACTS, f));
-    if (entries.length <= MAX_SCREENSHOTS) return;
-    const withStat = await Promise.all(
-      entries.map(async (p) => ({ p, m: (await fs.stat(p).catch(() => null))?.mtimeMs ?? 0 })),
-    );
-    withStat.sort((a, b) => b.m - a.m);
-    await Promise.all(withStat.slice(MAX_SCREENSHOTS).map((x) => fs.unlink(x.p).catch(() => {})));
+    await Promise.all([
+      pruneArtifactGroup(/^screen-[0-9a-f-]+\.png$/i, MAX_SCREENSHOTS),
+      pruneArtifactGroup(/^netlist-[0-9a-f-]+\.SDF$/i, MAX_SCREENSHOTS),
+      pruneArtifactGroup(/^simulation-[0-9a-f-]+\.json$/i, MAX_SCREENSHOTS),
+    ]);
   } catch {
     // Best-effort artifact hygiene
   }
@@ -182,34 +189,107 @@ export async function screenshot(
   const output = path.join(ARTIFACTS, `screen-${id()}.png`);
   const r = await desktop('screenshot', { pid, output, maximize, captureMode, crop });
   const snapshotId = registerSnapshot(r.pid, r.title, r.bounds, output);
-  void pruneOldScreenshots();
+  void pruneOldArtifacts();
   return { ...r, snapshotId, returnImage };
 }
+export type ProbePoint = { name: string; x: number; y: number };
 export type ScanCanvasOptions = {
   pid?: number;
   region?: CropRect;
   scanX?: number[];
   scanY?: number[];
   icBoxes?: boolean;
+  pinTips?: boolean;
   logicDots?: boolean;
+  probePoints?: ProbePoint[];
   captureMode?: 'screen' | 'window';
   returnImage?: boolean;
 };
 export async function scanCanvas(opts: ScanCanvasOptions = {}) {
   const output = opts.returnImage ? path.join(ARTIFACTS, `screen-${id()}.png`) : undefined;
+  const probeXY = opts.probePoints?.length
+    ? opts.probePoints.flatMap((p) => [p.x, p.y])
+    : undefined;
   const r = await desktop('scan_canvas', {
     pid: opts.pid,
     region: opts.region,
     scanX: opts.scanX,
     scanY: opts.scanY,
     icBoxes: opts.icBoxes ?? true,
+    pinTips: opts.pinTips ?? (opts.icBoxes ?? true),
     logicDots: opts.logicDots ?? true,
+    probeXY,
     captureMode: opts.captureMode ?? 'window',
     output,
   });
   const snapshotId = registerSnapshot(r.pid, r.title, r.bounds, output ?? '');
-  if (output) void pruneOldScreenshots();
-  return { ...r, snapshotId, returnImage: Boolean(opts.returnImage) };
+  if (output) void pruneOldArtifacts();
+  let probes: any[] | undefined;
+  let probeValues: Record<string, 0 | 1 | 'HIZ' | 'CONTENTION' | 'UNKNOWN'> | undefined;
+  if (opts.probePoints?.length && Array.isArray(r.probes)) {
+    probes = opts.probePoints.map((pt, idx) => ({
+      name: pt.name,
+      ...(r.probes[idx] ?? { x: pt.x, y: pt.y, state: 'UNKNOWN', value: null }),
+    }));
+    probeValues = {};
+    for (const p of probes) {
+      probeValues[p.name] =
+        p.state === 'HIGH'
+          ? 1
+          : p.state === 'LOW'
+            ? 0
+            : (p.state as 'HIZ' | 'CONTENTION' | 'UNKNOWN');
+    }
+  }
+  return {
+    ...r,
+    ...(probes ? { probes, probeValues } : {}),
+    snapshotId,
+    returnImage: Boolean(opts.returnImage),
+  };
+}
+export function assertSafeCanvasPoint(
+  x: number,
+  y: number,
+  bounds: Inspection['bounds'],
+  margin = 20,
+) {
+  checkPoint(x, y, bounds);
+  if (bounds.width >= 600 && bounds.height >= 400) {
+    const minX = 163 + margin;
+    const maxX = bounds.width - 24 - margin;
+    const minY = 130 + margin;
+    const maxY = bounds.height - 54 - margin;
+    if (x < minX || x > maxX || y < minY || y > maxY) {
+      throw new Error(
+        `Point (${x},${y}) is too close to Proteus canvas edge (safe box: x=${minX}..${maxX}, y=${minY}..${maxY}) and risks triggering auto-pan; pan/zoom canvas first or set guardCanvasEdge=false`,
+      );
+    }
+  }
+}
+export const listWindows = () => desktop('list_windows') as Promise<{ pid: number; title: string }[]>;
+export const closeWindow = (pid: number, force = false) =>
+  desktop('close_window', { pid, force }) as Promise<{ closed: boolean; pid: number; method?: string }>;
+export async function labelPoints(
+  snapshotId: string,
+  items: { x: number; y: number; label: string; double?: boolean }[],
+  opts: { dialogPattern?: string; settleMs?: number } = {},
+) {
+  if (!items.length || items.length > 50) throw new Error('Expected 1..50 label items');
+  const s = snapshotTarget(snapshotId);
+  for (const it of items) checkPoint(it.x, it.y, s.bounds);
+  const res = await desktop('label_points', {
+    pid: s.pid,
+    items,
+    dialogPattern: opts.dialogPattern ?? 'Label|Terminal|Wire|标号',
+    settleMs: opts.settleMs ?? 50,
+    expectedX: s.bounds.x,
+    expectedY: s.bounds.y,
+    expectedWidth: s.bounds.width,
+    expectedHeight: s.bounds.height,
+  });
+  if (res.failedAt === -1) s.time = Date.now();
+  return { ...res, snapshotId };
 }
 export type BatchAction =
   | { kind: 'click'; x: number; y: number; button?: 'left' | 'right'; double?: boolean }
@@ -226,7 +306,7 @@ export type BatchAction =
   | { kind: 'type'; text: string }
   | { kind: 'wait'; ms: number }
   | { kind: 'escape' };
-function checkPoint(x: number, y: number, bounds: Inspection['bounds']) {
+export function checkPoint(x: number, y: number, bounds: Inspection['bounds']) {
   if (
     !Number.isInteger(x) ||
     !Number.isInteger(y) ||
@@ -265,7 +345,7 @@ export async function batch(
   actions: BatchAction[],
   settleMs = 60,
   preview = false,
-  opts: { returnImage?: boolean; allowDialog?: boolean } = {},
+  opts: { returnImage?: boolean; allowDialog?: boolean; rescanAfter?: boolean } = {},
 ) {
   const s = snapshotTarget(snapshotId);
   validateBatch(actions, s.bounds);
@@ -283,6 +363,27 @@ export async function batch(
     expectedHeight: s.bounds.height,
   });
   if (!result.partial) s.time = Date.now();
+  if (opts.rescanAfter && !result.partial) {
+    try {
+      const wantImage = Boolean(opts.returnImage);
+      const rescan = await scanCanvas({
+        pid: s.pid,
+        icBoxes: true,
+        pinTips: false,
+        logicDots: true,
+        returnImage: wantImage,
+      });
+      return {
+        ...result,
+        snapshotId: rescan.snapshotId,
+        returnImage: wantImage,
+        ...(wantImage && rescan.path ? { path: rescan.path } : {}),
+        rescan,
+      };
+    } catch (e) {
+      return { ...result, snapshotId, returnImage: false, rescanError: String(e) };
+    }
+  }
   if (opts.returnImage === false) {
     return { ...result, snapshotId, returnImage: false };
   }

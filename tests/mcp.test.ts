@@ -41,6 +41,11 @@ for (const app of ['keil', 'proteus'])
           'proteus_scan_canvas',
           'proteus_menu',
           'proteus_label_wires',
+          'proteus_setup_sheet',
+          'proteus_delete_items',
+          'proteus_place_terminals',
+          'proteus_place_components',
+          'proteus_sim_test',
           'proteus_read_component',
           'proteus_set_component_properties',
           'proteus_parameter_sweep',
@@ -50,9 +55,16 @@ for (const app of ['keil', 'proteus'])
             `Missing ${expectedTool}`,
           );
         }
+        const openSchema = list.tools.find((t) => t.name === 'proteus_open_project')!;
+        assert.equal((openSchema.inputSchema.properties!.autoRecovery as any).default, 'yes');
+        assert.equal((openSchema.inputSchema.properties!.closeExisting as any).default, false);
         const batchSchema = list.tools.find((t) => t.name === 'proteus_batch_actions')!;
         assert.equal((batchSchema.inputSchema.properties!.actions as any).maxItems, 40);
         assert.equal((batchSchema.inputSchema.properties!.returnImage as any).default, false);
+        assert.equal((batchSchema.inputSchema.properties!.rescanAfter as any).default, false);
+        const scanSchema = list.tools.find((t) => t.name === 'proteus_scan_canvas')!;
+        assert.ok(scanSchema.inputSchema.properties!.pinTips);
+        assert.ok(scanSchema.inputSchema.properties!.probePoints);
         const keysSchema = list.tools.find((t) => t.name === 'proteus_keys')!;
         const allowedKeys = (keysSchema.inputSchema.properties!.key as any).enum as string[];
         for (const k of ['delete', 'undo', 'redo', 'pat', 'zoom_in', 'zoom_out', 'center_cursor']) {
