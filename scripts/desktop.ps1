@@ -39,6 +39,8 @@ public class DesktopNative {
  [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageTimeoutW")] public static extern IntPtr SendMessageRead(IntPtr h,uint m,IntPtr w,StringBuilder l,uint f,uint t,out IntPtr result);
  [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW")] public static extern IntPtr SendMessageRaw(IntPtr h,uint m,IntPtr w,IntPtr l,uint f,uint t,out IntPtr result);
  [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr h);
+ [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
  [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr h,int p);
  [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr h,int p);
@@ -258,6 +260,7 @@ public class DesktopNative {
      }
     }
     var pinDeltas=new System.Collections.Generic.List<int>();
+    var pinRunAvgs=new System.Collections.Generic.List<double>();
     foreach(var b0 in rawBoxes) {
      int bx=b0[0], by=b0[1], bw=b0[2], bh=b0[3];
      var boxObj=new System.Collections.Generic.Dictionary<string,object>{
@@ -380,6 +383,23 @@ public class DesktopNative {
       bottomPins.Sort((a,b)=>((int)a["x"]).CompareTo((int)b["x"]));
       for(int i=1;i<leftPins.Count;i++){int d=(int)leftPins[i]["y"]-(int)leftPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
       for(int i=1;i<rightPins.Count;i++){int d=(int)rightPins[i]["y"]-(int)rightPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
+      Action<System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>> collectRuns=(plist)=>{
+       int rStart=0;
+       for(int i=1;i<=plist.Count;i++){
+        int d=(i<plist.Count)?((int)plist[i]["y"]-(int)plist[i-1]["y"]):-1;
+        int d0=(rStart+1<plist.Count)?((int)plist[rStart+1]["y"]-(int)plist[rStart]["y"]):-1;
+        if(i==plist.Count || d<5 || d>35 || Math.Abs(d-d0)>1){
+         int count=i-rStart;
+         if(count>=3 && d0>=5 && d0<=35){
+          double avg=((int)plist[i-1]["y"]-(int)plist[rStart]["y"])/(double)(count-1);
+          pinRunAvgs.Add(avg);
+         }
+         rStart=(i<plist.Count && d>=5 && d<=35 && Math.Abs(d-d0)>1)?(i-1):i;
+        }
+       }
+      };
+      collectRuns(leftPins);
+      collectRuns(rightPins);
       boxObj["pins"]=new System.Collections.Generic.Dictionary<string,object>{
        {"left",leftPins},{"right",rightPins},{"top",topPins},{"bottom",bottomPins}
       };
@@ -389,8 +409,14 @@ public class DesktopNative {
     result["icBoxes"]=boxes;
     if(findPins && pinDeltas.Count>0) {
      pinDeltas.Sort();
-     // Smallest quartile approximates single-grid pitch (ignoring 2-grid pin gaps)
-     result["gridPitchPx"]=pinDeltas[pinDeltas.Count/4];
+     int p25=pinDeltas[pinDeltas.Count/4];
+     double sum=0; int cntP=0;
+     foreach(double ra in pinRunAvgs){ if(Math.Abs(ra-p25)<=1.25){ sum+=ra; cntP++; } }
+     if(cntP==0){
+      foreach(int d in pinDeltas){ if(Math.Abs(d-p25)<=1){ sum+=d; cntP++; } }
+     }
+     double exactPitch=cntP>0 ? Math.Round(sum/cntP, 2) : (double)p25;
+     result["gridPitchPx"]=exactPitch;
     }
    }
    // 4. Local probe sampler for LOGICPROBE boxes / pin dots (0 screenshots!)
@@ -446,7 +472,12 @@ public class DesktopNative {
     Func<int,int,bool> isBorderRed=(bx0,by0)=>{
      if(bx0<0||by0<0||bx0>=bmp.Width||by0>=bmp.Height) return false;
      int bi=by0*stride+bx0*4;
-     return buf[bi+2]>=100 && buf[bi+2]<=165 && buf[bi+1]<=30 && buf[bi]<=30;
+     return buf[bi+2]>=95 && buf[bi+2]<=165 && buf[bi+1]<=35 && buf[bi]<=35;
+    };
+    Func<int,int,bool> isBorderBlue=(bx0,by0)=>{
+     if(bx0<0||by0<0||bx0>=bmp.Width||by0>=bmp.Height) return false;
+     int bi=by0*stride+bx0*4;
+     return buf[bi]>=95 && buf[bi]<=165 && buf[bi+1]<=35 && buf[bi+2]<=35;
     };
     for(int py=0;py<rh2;py++) {
      for(int px=0;px<rw2;px++) {
@@ -465,20 +496,26 @@ public class DesktopNative {
        if(cy+1<rh2 && !cv[cur+rw2] && ctag[cur+rw2]==t){cv[cur+rw2]=true;cq.Enqueue(cur+rw2);}
       }
       int bw=maxX-minX+1, bh=maxY-minY+1;
-      if(bw<8 || bw>28 || bh<8 || bh>24 || cnt<55) continue;
+      if(bw<7 || bw>48 || bh<7 || bh>40 || cnt<30) continue;
       double density=(double)cnt/(bw*bh);
-      if(density<0.35) continue;
+      if(density<0.28) continue;
       int ax=x0+minX, ay=y0+minY, ax2=x0+maxX, ay2=y0+maxY;
       int midX=(ax+ax2)/2, midY=(ay+ay2)/2;
+      Func<int,int,bool> isEdge=(ex0,ey0)=> isBorderRed(ex0,ey0) || (t==2 && isBorderBlue(ex0,ey0));
       int borderSides=0;
-      if(isBorderRed(ax-1,midY)||isBorderRed(ax-2,midY)) borderSides++;
-      if(isBorderRed(ax2+1,midY)||isBorderRed(ax2+2,midY)) borderSides++;
-      if(isBorderRed(midX,ay-1)||isBorderRed(midX,ay-2)) borderSides++;
-      if(isBorderRed(midX,ay2+1)||isBorderRed(midX,ay2+2)) borderSides++;
+      if(isEdge(ax-1,midY)||isEdge(ax-2,midY)) borderSides++;
+      if(isEdge(ax2+1,midY)||isEdge(ax2+2,midY)) borderSides++;
+      if(isEdge(midX,ay-1)||isEdge(midX,ay-2)) borderSides++;
+      if(isEdge(midX,ay2+1)||isEdge(midX,ay2+2)) borderSides++;
       if(borderSides<2) continue;
+      int redSides=0;
+      if(isBorderRed(ax-1,midY)||isBorderRed(ax-2,midY)) redSides++;
+      if(isBorderRed(ax2+1,midY)||isBorderRed(ax2+2,midY)) redSides++;
+      if(isBorderRed(midX,ay-1)||isBorderRed(midX,ay-2)) redSides++;
+      if(isBorderRed(midX,ay2+1)||isBorderRed(midX,ay2+2)) redSides++;
       string st=t==1?"HIGH":t==2?"LOW":t==3?"CONTENTION":"HIZ";
       object vl=t==1?(object)1:t==2?(object)0:null;
-      string kind=Math.Abs(bw-bh)<=3?"probe":"state_or_toggle";
+      string kind=(Math.Abs(bw-bh)<=3 && redSides>=2)?"probe":"state_or_toggle";
       logicControls.Add(new System.Collections.Generic.Dictionary<string,object>{
        {"kind",kind},{"x",ax},{"y",ay},{"width",bw},{"height",bh},
        {"centerX",midX},{"centerY",midY},{"state",st},{"value",vl}
@@ -502,6 +539,7 @@ try {$dpiAware=[DesktopNative]::SetProcessDpiAwarenessContext([IntPtr](-4))}catc
 if(!$dpiAware){try {$dpiAware=[DesktopNative]::SetProcessDPIAware()}catch{}}
 $dpiAware=[DesktopNative]::IsProcessDPIAware()
 if($Persistent -and $ParentPid -gt 0){[DesktopNative]::WatchParent($ParentPid)}
+$script:ToolbarCache=@{}
 function Wait-DesktopIdle($proc,[int]$minimum,[int]$maximum=0) {
  $timer=[Diagnostics.Stopwatch]::StartNew()
  if($maximum -lt $minimum){$maximum=$minimum}
@@ -561,13 +599,23 @@ if($r.action -eq 'scan_probe'){
   $g.DrawEllipse($penRed,18,40,5,5)
   $g.DrawLine($penRed,8,42,17,42)
   $penRed.Dispose()
-  # Mock 14x14 LOGICPROBE/LOGICSTATE red-filled box with dark-red border at (100,70)
+  # Mock 14x14 LOGICPROBE/LOGICSTATE red-filled box with dark-red border at (110,70)
   $brHiBox=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(240,0,0))
   $g.FillRectangle($brHiBox,110,70,14,14)
   $brHiBox.Dispose()
   $penBorder=[Drawing.Pen]::new([Drawing.Color]::FromArgb(128,0,0),1)
   $g.DrawRectangle($penBorder,109,69,15,15)
   $penBorder.Dispose()
+  # Mock 20x14 LOGICSTATE=0 dark-blue filled box with dark-blue border and light-gray center "0" at (40,70)
+  $brLoBox=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(0,0,192))
+  $g.FillRectangle($brLoBox,40,70,20,14)
+  $brLoBox.Dispose()
+  $brDigit=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(192,192,192))
+  $g.FillRectangle($brDigit,46,73,6,8)
+  $brDigit.Dispose()
+  $penBlueBorder=[Drawing.Pen]::new([Drawing.Color]::FromArgb(0,0,128),1)
+  $g.DrawRectangle($penBlueBorder,39,69,21,15)
+  $penBlueBorder.Dispose()
   # Dark-green wire at y=25 from x=70..110
   $penWire=[Drawing.Pen]::new([Drawing.Color]::FromArgb(0,64,0),1)
   $g.DrawLine($penWire,70,25,110,25)
@@ -698,6 +746,42 @@ try {
   '{"inputSent":true,"verified":false}';return
  }
  $exportControl=$r.action -in @('invoke','set_value','click_control') -and $r.scope -eq 'export'
+ $isStaticToolbar=$r.action -eq 'click_control' -and !$exportControl -and $r.automationId -and ([string]$r.automationId -match '^Item (27[6-9]|409[6-9]|410[0-2]|411[2-8]|412[8-9]|413[0-5]|51[2-8])$')
+ $toolbarCacheHit=$null
+ if($isStaticToolbar -and [DesktopNative]::ExportDialog($proc.Id) -eq [IntPtr]::Zero){
+  $trCheck=[DesktopNative+RECT]::new(); [void][DesktopNative]::GetWindowRect($h,[ref]$trCheck)
+  $tKey="$($proc.Id)|$(($trCheck.Right-$trCheck.Left))|$(($trCheck.Bottom-$trCheck.Top))|$($r.automationId)|$([string]$r.name)"
+  if($script:ToolbarCache.ContainsKey($tKey)){
+   $cachedPt=$script:ToolbarCache[$tKey]
+   $pt=[DesktopNative+POINT]::new($trCheck.Left+[int]$cachedPt.rx,$trCheck.Top+[int]$cachedPt.ry)
+   $hitHwnd=[DesktopNative]::WindowFromPoint($pt)
+   [uint32]$ptPid=0; [void][DesktopNative]::GetWindowThreadProcessId($hitHwnd,[ref]$ptPid)
+   $hitRoot=[DesktopNative]::GetAncestor($hitHwnd,2)
+   $fgRoot=[DesktopNative]::GetAncestor([DesktopNative]::GetForegroundWindow(),2)
+   if($ptPid -eq $proc.Id -and $hitRoot -eq $h -and $fgRoot -eq $h -and [DesktopNative]::IsWindowEnabled($h)){
+    $ptOk=$false
+    try {
+     $uEl=[Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new([double]$pt.X,[double]$pt.Y))
+     if($null -ne $uEl){
+      $uc=$uEl.Current
+      if($uc.AutomationId -eq $r.automationId -and $uc.IsEnabled -and !$uc.IsOffscreen -and (!$r.name -or $uc.Name -eq $r.name)){
+       $ptOk=$true
+      }
+     }
+    } catch {}
+    if($ptOk){
+     [void][DesktopNative]::SetCursorPos($pt.X,$pt.Y); Wait-DesktopIdle $proc 10 25
+     $actual=[Windows.Forms.Cursor]::Position
+     if([Math]::Abs($actual.X-$pt.X) -le 2 -and [Math]::Abs($actual.Y-$pt.Y) -le 2){
+      [DesktopNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [DesktopNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+      Wait-DesktopIdle $proc 20 60
+      @{inputSent=$true;verified=$false;method='toolbar_cache_click';x=$pt.X;y=$pt.Y} | ConvertTo-Json -Compress
+      return
+     }
+    }
+   }
+  }
+ }
  if ($r.action -in @('inspect','invoke','set_value','click_control')) {
  # Include owned dialogs. Re-enumerate after focus changes, not for screenshots/clicks.
  $windows = if($exportControl){
@@ -762,7 +846,7 @@ try {
     try {
      $c=$el.Cached; $v=$null; $pat=$null
      if($c.BoundingRectangle.IsEmpty){continue}
-     if($c.ClassName -eq 'Edit' -and $c.NativeWindowHandle){$v=[DesktopNative]::ReadText([IntPtr]$c.NativeWindowHandle)}
+     if($c.ClassName -in @('Edit','ComboBox') -and $c.NativeWindowHandle){$v=[DesktopNative]::ReadText([IntPtr]$c.NativeWindowHandle)}
      elseif($el.GetCachedPropertyValue([Windows.Automation.AutomationElement]::IsValuePatternAvailableProperty) -eq $true -and $el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pat)) {$v=$pat.Current.Value}
      $items.Add(@{id=$i;name=$c.Name;automationId=$c.AutomationId;type=$c.ControlType.ProgrammaticName;class=$c.ClassName;enabled=$c.IsEnabled;offscreen=$c.IsOffscreen;value=$v;x=$c.BoundingRectangle.X;y=$c.BoundingRectangle.Y;width=$c.BoundingRectangle.Width;height=$c.BoundingRectangle.Height})
     } catch {if($r.scope){throw}}
@@ -847,7 +931,7 @@ try {
   }
   {$_ -in 'click','batch'} {
    $steps=Get-DesktopSteps $r
-   if($r.action -eq 'batch' -and $null -ne $r.settleMs -and ([int]$r.settleMs -lt 20 -or [int]$r.settleMs -gt 1000)){throw 'Invalid settleMs'}
+   if($r.action -eq 'batch' -and $null -ne $r.settleMs -and ([int]$r.settleMs -lt 15 -or [int]$r.settleMs -gt 1000)){throw 'Invalid settleMs'}
    $allowDialog=[bool]$r.allowDialog
    $completed=0;$previousClick=$null
    $batchClock=[Diagnostics.Stopwatch]::StartNew()
@@ -922,9 +1006,9 @@ try {
    }
    $completed++
    if($r.action -eq 'batch'){
-    $settle=60;if($null -ne $r.settleMs){$settle=[int]$r.settleMs}
-    if($settle -lt 20 -or $settle -gt 1000){throw 'Invalid settleMs'}
-    Wait-DesktopIdle $proc $settle ([Math]::Max($settle,100))
+    $settle=40;if($null -ne $r.settleMs){$settle=[int]$r.settleMs}
+    if($settle -lt 15 -or $settle -gt 1000){throw 'Invalid settleMs'}
+    Wait-DesktopIdle $proc $settle ([Math]::Max($settle,60))
    }
    }
    if($r.action -eq 'click'){Wait-DesktopIdle $proc 60 250}
@@ -971,11 +1055,37 @@ try {
   'read_sim_log' {
    $pat='Simulation Log|仿真日志|VSM Simulation Log|Messages'
    $foundTitle=$null
+   $foundSource='window'
    $lines=[Collections.Generic.List[string]]::new()
    $seen=[Collections.Generic.HashSet[string]]::new()
    $winTargets=[Collections.Generic.List[object]]::new()
    $bottomCutoff=$rect.Bottom-48
-   foreach($w in $top){
+   $clickedTab=$false
+   if($r.openTab){
+    $animCond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'8195')
+    $animEl=$root.FindFirst([Windows.Automation.TreeScope]::Descendants,$animCond)
+    if($null -ne $animEl){
+     $abr=$animEl.Current.BoundingRectangle
+     if(!$abr.IsEmpty -and $abr.Width -ge 220){
+      $mx=[int][Math]::Round([Math]::Min($abr.Right-10,$abr.Left+240))
+      $my=[int][Math]::Round($abr.Top+$abr.Height/2)
+      $pt=[DesktopNative+POINT]::new($mx,$my)
+      $hitH=[DesktopNative]::WindowFromPoint($pt)
+      [uint32]$ptPid=0; [void][DesktopNative]::GetWindowThreadProcessId($hitH,[ref]$ptPid)
+      if($ptPid -eq $proc.Id -and [DesktopNative]::GetAncestor($hitH,2) -eq $h){
+       [void][DesktopNative]::SetCursorPos($pt.X,$pt.Y); Wait-DesktopIdle $proc 20 50
+       $cur=[Windows.Forms.Cursor]::Position
+       if([Math]::Abs($cur.X-$pt.X) -le 2 -and [Math]::Abs($cur.Y-$pt.Y) -le 2){
+        [DesktopNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [DesktopNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 350
+        $clickedTab=$true
+       }
+      }
+     }
+    }
+   }
+   $topNow=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$pc)
+   foreach($w in $topNow){
     try {
      $wn=[string]$w.Current.Name
      $wh=[IntPtr]$w.Current.NativeWindowHandle
@@ -986,21 +1096,29 @@ try {
    if($winTargets.Count -eq 0){
     $paneCond=[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Window),
-     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Pane)
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Pane),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::List),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Tree)
     ))
     $subWins=$root.FindAll([Windows.Automation.TreeScope]::Descendants,$paneCond)
     foreach($sw in $subWins){
      try {
       $sn=[string]$sw.Current.Name
+      $scls=[string]$sw.Current.ClassName
       $sbr=$sw.Current.BoundingRectangle
-      if($sn -match $pat -and $sn -notmatch '^(No|\d+)\s+Messages?$' -and !$sw.Current.IsOffscreen -and !$sbr.IsEmpty -and $sbr.Y -lt $bottomCutoff -and $sbr.Height -ge 60){$winTargets.Add($sw)}
+      $isLogPane=($sn -match $pat -and $sn -notmatch '^(No|\d+)\s+Messages?$') -or ($clickedTab -and $scls -match 'SysListView32|SysTreeView32|RichEdit' -and $sbr.X -ge ($rect.Left+160) -and $sbr.Width -ge 300)
+      if($isLogPane -and !$sw.Current.IsOffscreen -and !$sbr.IsEmpty -and $sbr.Y -lt $bottomCutoff -and $sbr.Height -ge 60){
+       $winTargets.Add($sw)
+       if($clickedTab){$foundSource='tab'}
+      }
      } catch {}
     }
    }
    if($winTargets.Count -gt 0){
-    $foundTitle=[string]$winTargets[0].Current.Name
+    $foundTitle=if([string]::IsNullOrWhiteSpace($winTargets[0].Current.Name)){'Simulation Log'}else{[string]$winTargets[0].Current.Name}
     $lineCond=[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::TreeItem),
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::DataItem),
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Text),
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit),
@@ -1027,7 +1145,21 @@ try {
      }
     }
    }
-   @{pid=$proc.Id;found=($null -ne $foundTitle);title=$foundTitle;lines=@($lines)} | ConvertTo-Json -Depth 4 -Compress
+   if($clickedTab -and $foundSource -eq 'tab'){
+    # Switch back to Schematic Capture tab (first MDI tab on top tab strip)
+    $tabPt=[DesktopNative+POINT]::new($rect.Left+70,$rect.Top+108)
+    $tHit=[DesktopNative]::WindowFromPoint($tabPt)
+    [uint32]$tPid=0; [void][DesktopNative]::GetWindowThreadProcessId($tHit,[ref]$tPid)
+    if($tPid -eq $proc.Id -and [DesktopNative]::GetAncestor($tHit,2) -eq $h){
+     [void][DesktopNative]::SetCursorPos($tabPt.X,$tabPt.Y); Start-Sleep -Milliseconds 15
+     $cur=[Windows.Forms.Cursor]::Position
+     if([Math]::Abs($cur.X-$tabPt.X) -le 2 -and [Math]::Abs($cur.Y-$tabPt.Y) -le 2){
+      [DesktopNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [DesktopNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+      Wait-DesktopIdle $proc 40 120
+     }
+    }
+   }
+   @{pid=$proc.Id;found=($null -ne $foundTitle);title=$foundTitle;source=$foundSource;lines=@($lines)} | ConvertTo-Json -Depth 4 -Compress
   }
   'keys' {[Windows.Forms.SendKeys]::SendWait([string]$r.keys); '{"inputSent":true,"verified":false}'}
   'text' {
@@ -1164,13 +1296,39 @@ try {
    if(!$live.IsEnabled -or $live.IsOffscreen -or ($r.automationId -and $live.AutomationId -ne $r.automationId) -or ($r.class -and $live.ClassName -ne $r.class) -or ($r.name -and $live.Name -ne $r.name) -or ($r.type -and $live.ControlType.ProgrammaticName -ne $r.type)){throw 'Selected control changed or disabled; inspect before continuing'}
    if($r.action -eq 'set_value') {
     $pat=$null
-    if($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pat)){$pat.SetValue([string]$r.value);$actual=$pat.Current.Value}
+    if($el.Current.ClassName -eq 'ComboBox' -or $el.Current.ControlType.ProgrammaticName -eq 'ControlType.ComboBox'){
+     $ch=[IntPtr]$el.Current.NativeWindowHandle
+     if($ch -eq [IntPtr]::Zero){throw 'ComboBox has no window handle'}
+     $idxRes=[IntPtr]::Zero
+     $sent=[DesktopNative]::SendMessageTimeout($ch,344,[IntPtr](-1),[string]$r.value,2,2000,[ref]$idxRes) # CB_FINDSTRINGEXACT
+     if($sent -eq [IntPtr]::Zero){throw 'ComboBox CB_FINDSTRINGEXACT timed out'}
+     $cbIdx=[BitConverter]::ToInt32([BitConverter]::GetBytes($idxRes.ToInt64()),0)
+     if($cbIdx -lt 0){
+      $sent=[DesktopNative]::SendMessageTimeout($ch,332,[IntPtr](-1),[string]$r.value,2,2000,[ref]$idxRes) # CB_FINDSTRING prefix
+      if($sent -eq [IntPtr]::Zero){throw 'ComboBox CB_FINDSTRING timed out'}
+      $cbIdx=[BitConverter]::ToInt32([BitConverter]::GetBytes($idxRes.ToInt64()),0)
+     }
+     if($cbIdx -lt 0){throw "ComboBox option `"$($r.value)`" not found"}
+     $selRes=[IntPtr]::Zero
+     $selSent=[DesktopNative]::SendMessageRaw($ch,334,[IntPtr]$cbIdx,[IntPtr]::Zero,2,2000,[ref]$selRes) # CB_SETCURSEL
+     if($selSent -eq [IntPtr]::Zero){throw 'ComboBox CB_SETCURSEL timed out'}
+     $par=[DesktopNative]::GetParent($ch)
+     if($par -ne [IntPtr]::Zero){
+      $cid=[DesktopNative]::GetDlgCtrlID($ch)
+      $wp=[IntPtr]((1 -shl 16) -bor ($cid -band 0xFFFF)) # CBN_SELCHANGE
+      $notRes=[IntPtr]::Zero
+      [void][DesktopNative]::SendMessageRaw($par,273,$wp,$ch,2,2000,[ref]$notRes)
+     }
+     $actual=[DesktopNative]::ReadText($ch)
+     @{verified=($actual -ieq [string]$r.value);value=$actual} | ConvertTo-Json -Compress
+    }
+    elseif($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pat)){$pat.SetValue([string]$r.value);$actual=$pat.Current.Value;@{verified=($actual -eq [string]$r.value);value=$actual} | ConvertTo-Json -Compress}
     elseif($el.Current.ClassName -eq 'Edit'){
      $eh=[IntPtr]$el.Current.NativeWindowHandle;$res=[IntPtr]::Zero
      [void][DesktopNative]::SendMessageTimeout($eh,12,[IntPtr]::Zero,[string]$r.value,2,2000,[ref]$res)
      $actual=[DesktopNative]::ReadText($eh)
+     @{verified=($actual -eq [string]$r.value);value=$actual} | ConvertTo-Json -Compress
     }else{throw 'Control has no writable value'}
-    @{verified=($actual -eq [string]$r.value);value=$actual} | ConvertTo-Json -Compress
    } else {
     $pat=$null
     if($r.action -ne 'click_control' -and $el.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$pat)) {$pat.Invoke(); '{"inputSent":true,"verified":false,"method":"uia_invoke"}'}
@@ -1194,7 +1352,11 @@ try {
       throw "Cursor clipped or moved; expected=($($pt.X),$($pt.Y)) actual=($($actual.X),$($actual.Y)) clipRect=($($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom)); input cancelled"
      }
      [DesktopNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [DesktopNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-     Wait-DesktopIdle $proc 60 200
+     Wait-DesktopIdle $proc 30 120
+     if($isStaticToolbar){
+      $tKey="$($proc.Id)|$(($rect.Right-$rect.Left))|$(($rect.Bottom-$rect.Top))|$($r.automationId)|$([string]$r.name)"
+      $script:ToolbarCache[$tKey]=@{rx=($pt.X-$rect.Left);ry=($pt.Y-$rect.Top)}
+     }
      @{inputSent=$true;verified=$false;method='bounding_rect_click';x=$pt.X;y=$pt.Y} | ConvertTo-Json -Compress
     }
     else {throw 'Control has no supported invoke pattern; use screenshot coordinates.'}

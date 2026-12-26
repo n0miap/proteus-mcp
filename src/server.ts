@@ -455,9 +455,10 @@ if (app === 'keil') {
   );
   tool(
     'proteus_delete_items',
-    'One-call batch deletion macro: switches to Selection Mode, deletes 1..40 wires/components by point click or drag-box + Delete key, clears selection, and optionally rescans/audits netlist.',
+    'One-call batch deletion macro (v2.3): switches to Selection Mode, deletes 1..40 wires/components by double-right-click (safe for Active Components without toggling 0<->1) or drag-box + Delete key (cleanly deletes cluster of part+wire+terminal+label), clears selection, and optionally rescans/audits netlist.',
     {
       snapshotId: z.string().uuid(),
+      method: z.enum(['auto', 'double_right_click', 'left_delete']).default('auto'),
       items: z
         .array(
           z.discriminatedUnion('kind', [
@@ -465,6 +466,7 @@ if (app === 'keil') {
               kind: z.literal('point'),
               x: z.number().int().nonnegative(),
               y: z.number().int().nonnegative(),
+              method: z.enum(['auto', 'double_right_click', 'left_delete']).optional(),
             }),
             z.object({
               kind: z.literal('box'),
@@ -478,12 +480,13 @@ if (app === 'keil') {
         )
         .min(1)
         .max(40),
-      settleMs: z.number().int().min(20).max(500).default(55),
+      settleMs: z.number().int().min(15).max(500).default(40),
       rescanAfter: z.boolean().default(false),
       verify: z.boolean().default(false),
     },
     (a) =>
       proteus.deleteItems(a.snapshotId, a.items, {
+        method: a.method,
         settleMs: a.settleMs,
         rescanAfter: a.rescanAfter,
         verify: a.verify,
@@ -516,7 +519,8 @@ if (app === 'keil') {
       pickupPoint: z
         .object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() })
         .optional(),
-      settleMs: z.number().int().min(20).max(500).default(55),
+      gridPitchPx: z.number().positive().max(60).optional(),
+      settleMs: z.number().int().min(15).max(500).default(35),
       guardCanvasEdge: z.boolean().default(true),
       rescanAfter: z.boolean().default(false),
       verify: z.boolean().default(false),
@@ -549,7 +553,7 @@ if (app === 'keil') {
       pickupPoint: z
         .object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() })
         .optional(),
-      settleMs: z.number().int().min(20).max(500).default(55),
+      settleMs: z.number().int().min(15).max(500).default(35),
       guardCanvasEdge: z.boolean().default(true),
       rescanAfter: z.boolean().default(false),
       verify: z.boolean().default(false),
@@ -647,7 +651,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_wire_bus_pins',
-    'Wire bus pins directly from ScanCanvas pinTips (or explicit pins): draws orthogonal stubs and places/labels DEFAULT (or chosen) terminals with range expansion like "RAM_D0..RAM_D7".',
+    'Wire bus pins directly from ScanCanvas pinTips (or explicit pins): auto-zooms if gridPitchPx < 10px, places/labels DEFAULT terminals FIRST (zero ClipCursor trap), then wires pins to terminals with per-wire Escape.',
     {
       snapshotId: z.string().uuid(),
       icBoxIndex: z.number().int().nonnegative().optional(),
@@ -661,12 +665,14 @@ if (app === 'keil') {
       count: z.number().int().positive().max(32).optional(),
       labels: z.array(z.string().min(1).max(64)).min(1).max(32),
       stubGrids: z.number().int().min(0).max(12).default(2),
-      gridPitchPx: z.number().int().positive().max(60).optional(),
+      gridPitchPx: z.number().positive().max(60).optional(),
+      autoZoom: z.boolean().default(true),
+      minGridPitchPx: z.number().positive().max(30).default(10),
       terminalType: z
         .enum(['DEFAULT', 'GROUND', 'POWER', 'INPUT', 'OUTPUT', 'BIDIR', 'BUS'])
         .default('DEFAULT'),
       orientation: orientationEnum.optional(),
-      settleMs: z.number().int().min(20).max(500).default(55),
+      settleMs: z.number().int().min(15).max(500).default(35),
       verify: z.boolean().default(false),
     },
     (a) => proteus.wireBusPins(a.snapshotId, a),
@@ -674,7 +680,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_connect_bus',
-    'Parallel IC-to-IC orthogonal bus wiring with optional mid-wire labels ("BUS0..BUS7"), or common rail tie (GROUND/POWER).',
+    'Parallel IC-to-IC orthogonal bus wiring with optional custom bend-point waypoints & mid-wire labels ("BUS0..BUS7"), or common rail tie (GROUND/POWER). Sends Escape after every wire to prevent rubber-band/ClipCursor lock.',
     {
       snapshotId: z.string().uuid(),
       mode: z.enum(['bus', 'rail']),
@@ -687,6 +693,14 @@ if (app === 'keil') {
         .max(16)
         .optional(),
       bend: z.enum(['horizontal', 'vertical']).default('horizontal'),
+      waypoints: z
+        .array(
+          z
+            .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
+            .max(6),
+        )
+        .max(16)
+        .optional(),
       labels: z.array(z.string().min(1).max(64)).max(16).optional(),
       pins: z
         .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
@@ -698,10 +712,47 @@ if (app === 'keil') {
       terminalAt: z
         .object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() })
         .optional(),
-      settleMs: z.number().int().min(20).max(500).default(55),
+      settleMs: z.number().int().min(15).max(500).default(35),
       verify: z.boolean().default(false),
     },
     (a) => proteus.connectBus(a.snapshotId, a as any),
+    true,
+  );
+  tool(
+    'proteus_draw_box',
+    'Draw 1..12 labeled 2D Graphics Boxes on the schematic (for grouping Test Bench panels, RAM/ALU/Control modules) using 2D Graphics Box Mode + 2D Graphics Text Mode, then return to Selection Mode.',
+    {
+      snapshotId: z.string().uuid(),
+      boxes: z
+        .array(
+          z.object({
+            x1: z.number().int().nonnegative(),
+            y1: z.number().int().nonnegative(),
+            x2: z.number().int().nonnegative(),
+            y2: z.number().int().nonnegative(),
+            title: z.string().min(1).max(64).optional(),
+            titleX: z.number().int().nonnegative().optional(),
+            titleY: z.number().int().nonnegative().optional(),
+          }),
+        )
+        .min(1)
+        .max(12),
+      settleMs: z.number().int().min(15).max(500).default(35),
+      guardCanvasEdge: z.boolean().default(true),
+    },
+    (a) => proteus.drawGraphicsBox(a.snapshotId, a.boxes, a),
+    true,
+  );
+  tool(
+    'proteus_set_properties_at',
+    'Double-click a component on canvas (works even for unnamed LOGICTOGGLE/LOGICSTATE parts) to set Edit/ComboBox properties such as Initial State="High", click OK, and verify.',
+    {
+      snapshotId: z.string().uuid(),
+      x: z.number().int().nonnegative(),
+      y: z.number().int().nonnegative(),
+      properties: z.record(z.string(), z.string()),
+    },
+    (a) => proteus.setComponentPropertiesAt(a.snapshotId, a.x, a.y, a.properties),
     true,
   );
   tool(
@@ -725,7 +776,7 @@ if (app === 'keil') {
       spacingMode: z.enum(['wired_bus', 'facing_terminals', 'testbench_col']).optional(),
       currentGapGrids: z.number().finite().optional(),
       otherSideLabels: z.array(z.string().min(1).max(64)).max(16).optional(),
-      gridPitchPx: z.number().int().positive().max(60).optional(),
+      gridPitchPx: z.number().positive().max(60).optional(),
       steps: z.number().int().min(2).max(25).optional(),
       rescanAfter: z.boolean().default(true),
     },
@@ -768,15 +819,22 @@ if (app === 'keil') {
   );
   tool(
     'proteus_build_testbench',
-    'Build a Centralized Test Bench Panel (LOGICTOGGLE active-HIGH pulses, LOGICSTATE latched/active-LOW controls, LOGICPROBE output buses spaced adaptively by label length) and write testbench_map.json.',
+    'Build a Centralized Test Bench Panel (v2.3): places LOGICTOGGLE pulses (active-LOW sets Initial State=High natively!), LOGICSTATE controls, LOGICPROBE output buses with float-pitch zero-drift spacing, auto-wires all pins to DEFAULT terminals, draws optional 2D Graphics Box frames + titles, calibrates exact body/probe coordinates into testbench_map.json, and optionally verifies netlist.',
     {
       snapshotId: z.string().uuid(),
       originX: z.number().int().nonnegative(),
       originY: z.number().int().nonnegative(),
-      gridPitchPx: z.number().int().positive().max(60).optional(),
-      rowSpacingGrids: z.number().int().min(2).max(8).default(3),
+      gridPitchPx: z.number().positive().max(60).optional(),
+      rowSpacingGrids: z.number().min(2).max(8).default(3),
+      maxInputRowsPerCol: z.number().int().min(2).max(16).default(6),
       pulseInputs: z
-        .array(z.object({ name: z.string().min(1).max(48), activeLow: z.boolean().optional() }))
+        .array(
+          z.object({
+            name: z.string().min(1).max(48),
+            activeLow: z.boolean().optional(),
+            initialState: z.enum(['Low', 'High']).optional(),
+          }),
+        )
         .max(16)
         .optional(),
       stateInputs: z
@@ -798,18 +856,29 @@ if (app === 'keil') {
         )
         .max(8)
         .optional(),
+      useStateForActiveLow: z.boolean().default(false),
+      autoWire: z.boolean().default(true),
+      drawFrames: z.boolean().default(true),
+      frameTitles: z
+        .object({
+          inputs: z.string().min(1).max(64).optional(),
+          outputs: z.string().min(1).max(64).optional(),
+        })
+        .optional(),
+      verify: z.boolean().default(false),
       projectFile: file.optional(),
       mapOutputPath: file.optional(),
-      settleMs: z.number().int().min(20).max(500).default(55),
+      settleMs: z.number().int().min(15).max(500).default(35),
     },
     (a) => proteus.buildTestbench(a.snapshotId, a),
     true,
   );
   tool(
     'proteus_replace_scattered_inputs',
-    'Delete scattered LOGICSTATE/LOGICTOGGLE inputs and replace their wire endpoints with clean labeled DEFAULT terminals in one macro call.',
+    'Delete scattered LOGICSTATE/LOGICTOGGLE inputs (supports drag-box cluster deletion or double-right-click) and replace their wire endpoints with clean labeled DEFAULT terminals in one macro call.',
     {
       snapshotId: z.string().uuid(),
+      deleteMethod: z.enum(['auto', 'double_right_click', 'left_delete']).default('auto'),
       deletes: z
         .array(
           z.discriminatedUnion('kind', [
@@ -817,6 +886,7 @@ if (app === 'keil') {
               kind: z.literal('point'),
               x: z.number().int().nonnegative(),
               y: z.number().int().nonnegative(),
+              method: z.enum(['auto', 'double_right_click', 'left_delete']).optional(),
             }),
             z.object({
               kind: z.literal('box'),
@@ -835,6 +905,7 @@ if (app === 'keil') {
           .enum(['DEFAULT', 'GROUND', 'POWER', 'INPUT', 'OUTPUT', 'BIDIR', 'BUS'])
           .default('DEFAULT'),
         orientation: orientationEnum.default('default'),
+        gridPitchPx: z.number().positive().max(60).optional(),
         items: z
           .array(
             z.object({
@@ -849,7 +920,7 @@ if (app === 'keil') {
           .max(50)
           .optional(),
         series: z.array(seriesItemSchema).min(1).max(10).optional(),
-        settleMs: z.number().int().min(20).max(500).default(55),
+        settleMs: z.number().int().min(15).max(500).default(35),
       }),
       rescanAfter: z.boolean().default(false),
       verify: z.boolean().default(false),
@@ -859,7 +930,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_pipeline',
-    'Execute 1..12 sequential high-level macro/audit/test steps in one MCP round-trip, chaining pid and snapshotId fail-fast.',
+    'Zero-stutter continuous macro runner (v2.3): execute 1..25 sequential high-level macro/audit/sim/save steps in ONE uninterrupted MCP round-trip, chaining pid and snapshotId fail-fast.',
     {
       pid,
       snapshotId: z.string().uuid().optional(),
@@ -867,6 +938,7 @@ if (app === 'keil') {
         .array(
           z.object({
             tool: z.enum([
+              'open_project',
               'status',
               'view',
               'setup_sheet',
@@ -877,17 +949,23 @@ if (app === 'keil') {
               'wire_bus_pins',
               'connect_bus',
               'block_move',
+              'edit_properties_batch',
+              'set_properties_at',
+              'draw_box',
               'build_testbench',
               'replace_scattered_inputs',
               'audit_circuit',
+              'simulation',
               'sim_test',
+              'read_logs',
               'save_project',
+              'wait',
             ]),
             args: z.record(z.string(), z.any()).optional(),
           }),
         )
         .min(1)
-        .max(12),
+        .max(25),
     },
     (a) => proteus.pipeline(a),
     true,

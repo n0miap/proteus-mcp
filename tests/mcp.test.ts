@@ -52,6 +52,8 @@ for (const app of ['keil', 'proteus'])
           'proteus_connect_bus',
           'proteus_block_move',
           'proteus_edit_properties_batch',
+          'proteus_set_properties_at',
+          'proteus_draw_box',
           'proteus_truth_table',
           'proteus_build_testbench',
           'proteus_replace_scattered_inputs',
@@ -83,7 +85,19 @@ for (const app of ['keil', 'proteus'])
         assert.ok(auditSchema.inputSchema.properties!.diffFromPrevious);
         const keysSchema = list.tools.find((t) => t.name === 'proteus_keys')!;
         const allowedKeys = (keysSchema.inputSchema.properties!.key as any).enum as string[];
-        for (const k of ['delete', 'undo', 'redo', 'pat', 'zoom_in', 'zoom_out', 'center_cursor']) {
+        for (const k of [
+          'delete',
+          'undo',
+          'redo',
+          'pat',
+          'pick_devices',
+          'toggle_war',
+          'set_origin',
+          'edit_properties',
+          'zoom_in',
+          'zoom_out',
+          'center_cursor',
+        ]) {
           assert.ok(allowedKeys.includes(k), `Missing key ${k}`);
         }
         const bothFw = await client.callTool({

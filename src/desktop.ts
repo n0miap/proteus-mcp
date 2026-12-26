@@ -115,7 +115,9 @@ export const PROTEUS_KEY_MAP = {
   cut: '^x',
   select_all: '^a',
   find_component: 'e',
+  pick_devices: 'p',
   save: '^s',
+  edit_properties: '^e',
   rotate_cw: '{SUBTRACT}',
   rotate_ccw: '{ADD}',
   mirror_x: '^m',
@@ -124,8 +126,13 @@ export const PROTEUS_KEY_MAP = {
   zoom_out: '{F7}',
   center_cursor: '{F5}',
   pat: 'a',
+  property_assignment: 'a',
   toggle_grid: 'g',
+  set_origin: 'o',
+  toggle_war: 'w',
   redraw: 'r',
+  send_to_back: '^b',
+  bring_to_front: '^f',
   run_sim: '{F12}',
   pause_sim: '{BREAK}',
   stop_sim: '+{BREAK}',
@@ -283,13 +290,14 @@ export async function statusBar(pid?: number): Promise<{
 }> {
   return desktop('status_bar', { pid });
 }
-export async function readSimLogWindow(pid?: number): Promise<{
+export async function readSimLogWindow(pid?: number, openTab = false): Promise<{
   pid: number;
   found: boolean;
   title: string | null;
+  source?: string;
   lines: string[];
 }> {
-  return desktop('read_sim_log', { pid });
+  return desktop('read_sim_log', { pid, openTab });
 }
 export async function scanCanvas(opts: ScanCanvasOptions = {}) {
   const output = opts.returnImage ? path.join(ARTIFACTS, `screen-${id()}.png`) : undefined;
@@ -462,13 +470,13 @@ export function validateBatch(actions: BatchAction[], bounds: Inspection['bounds
 export async function batch(
   snapshotId: string,
   actions: BatchAction[],
-  settleMs = 60,
+  settleMs = 40,
   preview = false,
   opts: { returnImage?: boolean; allowDialog?: boolean; rescanAfter?: boolean } = {},
 ) {
   const s = snapshotTarget(snapshotId);
   validateBatch(actions, s.bounds);
-  if (!Number.isInteger(settleMs) || settleMs < 20 || settleMs > 1000)
+  if (!Number.isInteger(settleMs) || settleMs < 15 || settleMs > 1000)
     throw new Error('Invalid settleMs');
   if (preview) return { inputSent: false, preview: true, actions };
   const result = await desktop('batch', {

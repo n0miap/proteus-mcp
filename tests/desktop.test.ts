@@ -105,9 +105,14 @@ test('ScanCanvas detects deduplicated IC box, pin tips, bubble pins, logicContro
   assert.equal(r.icBoxes[0].pins.right[0].x, 66);
   assert.equal(r.icBoxes[0].pins.right[1].x, 59);
   assert.equal(r.icBoxes[0].pins.right[1].y, 32);
-  assert.ok(Array.isArray(r.logicControls) && r.logicControls.length >= 1);
-  assert.equal(r.logicControls[0].state, 'HIGH');
-  assert.equal(r.logicControls[0].value, 1);
+  assert.ok(Array.isArray(r.logicControls) && r.logicControls.length >= 2);
+  const lowCtrl = r.logicControls.find((c: any) => c.state === 'LOW');
+  const highCtrl = r.logicControls.find((c: any) => c.state === 'HIGH');
+  assert.ok(lowCtrl, 'Expected dark-blue LOGICSTATE=0 with gray digit and dark-blue border');
+  assert.equal(lowCtrl.value, 0);
+  assert.equal(lowCtrl.kind, 'state_or_toggle');
+  assert.ok(highCtrl, 'Expected red LOGICPROBE/LOGICSTATE=1');
+  assert.equal(highCtrl.value, 1);
   assert.equal(r.gridPitchPx, 10);
   assert.deepEqual(r.wires.verticalScans['88'], [25]);
   assert.equal(r.logicDots.yellowContention, 1);
@@ -129,6 +134,8 @@ test('desktop.ps1 uses SendUnicodeText (KEYEVENTF_UNICODE) for text/type/label_p
   assert.match(script, /'close_window'/);
   assert.match(script, /'status_bar'/);
   assert.match(script, /'read_sim_log'/);
+  assert.match(script, /ToolbarCache/);
+  assert.match(script, /ComboBox/);
   assert.doesNotMatch(script, /\$escaped=\(\[string\]\$r\.text/);
   assert.doesNotMatch(script, /\$escaped=\(\[string\]\$step\.text/);
 });

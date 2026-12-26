@@ -14,6 +14,8 @@ import {
   normalizeExpectedLogic,
   titleMatchesProject,
   pipeline,
+  computeTerminalLabelOffset,
+  selectPostZoomIcBox,
 } from '../src/proteus.js';
 import {
   assertSafeCanvasPoint,
@@ -327,12 +329,15 @@ test('captureCanvasAnchor and checkCanvasDrift detect uniform canvas shift', () 
   assert.equal(drift.dy, -6);
 });
 
-test('pipeline rejects empty or oversized step arrays before running anything', async () => {
-  await assert.rejects(pipeline({ steps: [] }), /1\.\.12/);
+test('pipeline rejects empty or oversized step arrays and supports wait step', async () => {
+  await assert.rejects(pipeline({ steps: [] }), /1\.\.25/);
   await assert.rejects(
-    pipeline({ steps: Array.from({ length: 13 }, () => ({ tool: 'status' as const })) }),
-    /1\.\.12/,
+    pipeline({ steps: Array.from({ length: 26 }, () => ({ tool: 'status' as const })) }),
+    /1\.\.25/,
   );
+  const waitRes = await pipeline({ steps: [{ tool: 'wait', args: { ms: 15 } }] });
+  assert.equal(waitRes.ok, true);
+  assert.equal(waitRes.completed, 1);
   const badView = await pipeline({ steps: [{ tool: 'view', args: { action: 'invalid' } }] });
   assert.equal(badView.ok, false);
   assert.equal(badView.failedAt, 0);
@@ -351,4 +356,97 @@ test('pipeline rejects empty or oversized step arrays before running anything', 
   });
   assert.equal(badSave.ok, false);
   assert.match(badSave.results[0].error, /boolean/);
+  const badOpen = await pipeline({
+    steps: [{ tool: 'open_project', args: { file: path.join(testRoot, 'a.pdsprj'), closeExisting: 'false' } }],
+  });
+  assert.equal(badOpen.ok, false);
+  assert.match(badOpen.results[0].error, /boolean/);
+  const badSim = await pipeline({
+    steps: [{ tool: 'simulation', args: { action: 'run' } }],
+  });
+  assert.equal(badSim.ok, false);
+  assert.match(badSim.results[0].error, /start\|pause\|stop\|status/);
+  const badWait = await pipeline({
+    steps: [{ tool: 'wait', args: { ms: 'abc' } }],
+  });
+  assert.equal(badWait.ok, false);
+  assert.match(badWait.results[0].error, /finite/);
+});
+
+test('selectPostZoomIcBox picks centered IC with matching pins after zoom instead of stale index', () => {
+  const boxes = [
+    {
+      x: 200,
+      y: 200,
+      width: 100,
+      height: 160,
+      centerX: 250,
+      centerY: 280,
+      pins: { left: [{ x: 188, y: 220 }], right: [], top: [], bottom: [] },
+    },
+    {
+      x: 910,
+      y: 440,
+      width: 100,
+      height: 160,
+      centerX: 960,
+      centerY: 520,
+      pins: {
+        left: [
+          { x: 898, y: 460 },
+          { x: 898, y: 472 },
+          { x: 898, y: 484 },
+          { x: 898, y: 496 },
+        ],
+        right: [],
+        top: [],
+        bottom: [],
+      },
+    },
+  ];
+  const picked = selectPostZoomIcBox(boxes, { width: 1920, height: 1080 }, 'left', 4, 100 / 160);
+  assert.equal(picked?.centerX, 960);
+});
+
+test('v2.3 computeTerminalLabelOffset scales proportionally with gridPitchPx and listComponentProperties reads ComboBox Initial State', () => {
+  assert.deepEqual(computeTerminalLabelOffset('default', 5), { dx: -4, dy: 0 });
+  assert.deepEqual(computeTerminalLabelOffset('mirror_x', 12), { dx: 9, dy: 0 });
+  assert.deepEqual(computeTerminalLabelOffset('rotate_cw', 11.7), { dx: 0, dy: 9 });
+  assert.deepEqual(computeTerminalLabelOffset('rotate_ccw', 11.7), { dx: 0, dy: -9 });
+  const comboDialog: Inspection = {
+    pid: 1,
+    title: 'Edit Component',
+    bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    controls: [
+      {
+        name: 'Initial State:',
+        automationId: '3000',
+        type: 'ControlType.Text',
+        class: 'Static',
+        value: null,
+        enabled: true,
+        offscreen: false,
+        x: 640,
+        y: 410,
+        width: 120,
+        height: 22,
+      },
+      {
+        name: '',
+        automationId: '3001',
+        type: 'ControlType.ComboBox',
+        class: 'ComboBox',
+        value: 'High',
+        enabled: true,
+        offscreen: false,
+        x: 780,
+        y: 408,
+        width: 180,
+        height: 24,
+      },
+    ],
+  };
+  assert.deepEqual(listComponentProperties(comboDialog), [
+    { label: 'Initial State', value: 'High', automationId: '3001', class: 'ComboBox' },
+  ]);
 });

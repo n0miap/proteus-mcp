@@ -217,7 +217,7 @@ function pairedEdit(s: Inspection, l: Control): Control | undefined {
   const rightEdits = s.controls
     .filter(
       (c) =>
-        c.class === 'Edit' &&
+        (c.class === 'Edit' || c.class === 'ComboBox' || c.type === 'ControlType.ComboBox') &&
         c.enabled &&
         !c.offscreen &&
         Math.abs(c.y + c.height / 2 - lCy) < 14 &&
@@ -357,6 +357,74 @@ export async function setComponentProperties(
   const receipt = await record('component', result);
   if (!verified) throw new Error('Component property verification failed: ' + receipt);
   return { ...result, receipt };
+}
+export async function setComponentPropertiesAt(
+  snapshotId: string,
+  x: number,
+  y: number,
+  updates: Record<string, string>,
+) {
+  const entries = Object.entries(updates);
+  if (!entries.length) throw new Error('At least one property update is required');
+  const snap = snapshotTarget(snapshotId);
+  checkPoint(x, y, snap.bounds);
+  const before = await inspect(snap.pid, 'dialogs');
+  noDialog(before);
+  const current = await menus(snap.pid);
+  if (stateFromMenus(current) !== 'stopped') {
+    throw new Error('Stop simulation before editing components');
+  }
+  await desktop('click_control', {
+    pid: snap.pid,
+    name: 'Selection Mode',
+    automationId: 'Item 4096',
+  });
+  const clickRes = await batch(
+    snapshotId,
+    [{ kind: 'click', x, y, button: 'left', double: true }],
+    40,
+    false,
+    { returnImage: false, allowDialog: true },
+  );
+  if (clickRes.partial) {
+    throw new Error(clickRes.failure || `Failed double-clicking component at (${x},${y})`);
+  }
+  const opened = await pollState(
+    () => inspect(snap.pid, 'dialogs'),
+    (d) => d.controls.some((c) => c.class === '#32770' && c.enabled),
+    1500,
+    40,
+  );
+  if (!opened.matched) {
+    throw new Error(`Edit Component dialog did not open at (${x},${y})`);
+  }
+  const s = await inspect(snap.pid);
+  const updated: Record<string, { expected: string; actual: string; match: boolean }> = {};
+  let verified = true;
+  try {
+    for (const [key, value] of entries) {
+      const m = matchPropertyControl(s, key);
+      const res = await desktop('set_value', {
+        pid: snap.pid,
+        automationId: m.control.automationId,
+        class: m.control.class,
+        value,
+      });
+      const actual = String(res?.value ?? '');
+      const match = actual.trim().toLowerCase() === value.trim().toLowerCase();
+      if (!match) verified = false;
+      updated[m.label] = { expected: value, actual, match };
+    }
+    if (!verified) {
+      await cancel(snap.pid).catch(() => {});
+    } else {
+      await ok(snap.pid);
+    }
+  } catch (e) {
+    await cancel(snap.pid).catch(() => {});
+    throw e;
+  }
+  return { verified, x, y, pid: snap.pid, snapshotId, updated };
 }
 export async function validateFirmwareFile(firmwareFile: string) {
   const resolved = await allowed(firmwareFile);
@@ -785,81 +853,93 @@ export async function logs(pid?: number, openSimLog = false) {
   noDialog(initial);
   const targetPid = initial.pid;
   const sb = await statusBar(targetPid).catch(() => null);
-  const all = await menus(targetPid);
-  const simLogMenu = all.find(
-    (m) => m.enabled && /Simulation Log|仿真日志/i.test(cleanMenuName(m.path)),
-  );
-  if (!simLogMenu) {
-    return {
-      pid: targetPid,
-      source: 'status_bar_only',
-      complete: false,
-      ...(sb ? { statusBar: sb } : {}),
-      lineCount: 0,
-      errorCount: 0,
-      warningCount: 0,
-      errors: [],
-      warnings: [],
-      lines: [],
-      note: 'Simulation Log menu item not found or disabled (run simulation first).',
-    };
-  }
-  await desktop('menu', { pid: targetPid, command: simLogMenu.command });
-  const opened = await pollState(
-    async () => {
-      const dlg = await inspect(targetPid, 'dialogs');
-      const classic = dlg.controls.find((c) => c.enabled && c.class === '#32770');
-      if (classic) return { mode: 'dialog' as const, dlgWin: classic };
-      const winLog = await readSimLogWindow(targetPid).catch(() => null);
-      if (winLog?.found) return { mode: 'window' as const, winLog };
-      return null;
-    },
-    (res) => Boolean(res),
-    2000,
-    80,
-  );
-  if (!opened.matched || !opened.value) {
-    return {
-      pid: targetPid,
-      source: 'simulation_log_unavailable',
-      complete: false,
-      ...(sb ? { statusBar: sb } : {}),
-      lineCount: 0,
-      errorCount: 0,
-      warningCount: 0,
-      errors: [],
-      warnings: [],
-      lines: [],
-      note: 'Simulation Log dialog/window did not open within 2000ms',
-    };
-  }
   let dialogTitle = '';
   let uniqueLines: string[] = [];
-  let source = 'simulation_log_dialog';
-  if (opened.value.mode === 'dialog') {
-    const dlgWin = opened.value.dlgWin;
-    dialogTitle = dlgWin.name;
-    const full = await inspect(targetPid);
-    const insideDlg = full.controls.filter(
-      (c) =>
-        c.x >= dlgWin.x &&
-        c.y >= dlgWin.y &&
-        c.x + c.width <= dlgWin.x + dlgWin.width + 2 &&
-        c.y + c.height <= dlgWin.y + dlgWin.height + 2 &&
-        c.type !== 'ControlType.Button' &&
-        c.type !== 'ControlType.TitleBar' &&
-        c.type !== 'ControlType.MenuItem',
-    );
-    const rawLines = insideDlg
-      .map((c) => (c.value || c.name || '').trim())
-      .filter((line) => line.length > 0 && !/^(OK|Cancel|Close|Help|Clear|Save)$/i.test(line));
-    uniqueLines = [...new Set(rawLines)];
-    await keys('{ESC}', targetPid).catch(() => {});
+  let source = 'simulation_log_tab';
+  // First try Proteus 8.17 interactive Simulation Log MDI tab (clicked from Animation Messages button)
+  const tabLog = await readSimLogWindow(targetPid, true).catch(() => null);
+  if (tabLog?.found) {
+    source = tabLog.source === 'tab' ? 'simulation_log_tab' : 'simulation_log_window';
+    dialogTitle = tabLog.title ?? 'Simulation Log';
+    uniqueLines = tabLog.lines ?? [];
   } else {
-    source = 'simulation_log_window';
-    dialogTitle = opened.value.winLog.title ?? 'Simulation Log';
-    uniqueLines = opened.value.winLog.lines ?? [];
-    await keys('{ESC}', targetPid).catch(() => {});
+    const all = await menus(targetPid);
+    const simLogMenu = all.find(
+      (m) => m.enabled && /Simulation Log|仿真日志/i.test(cleanMenuName(m.path)),
+    );
+    if (!simLogMenu) {
+      return {
+        pid: targetPid,
+        source: 'status_bar_only',
+        complete: sb?.messageCount === 0,
+        ...(sb ? { statusBar: sb } : {}),
+        lineCount: 0,
+        errorCount: 0,
+        warningCount: 0,
+        errors: [],
+        warnings: [],
+        lines: [],
+        note:
+          sb?.messageCount === 0
+            ? 'No simulation messages reported on status bar.'
+            : 'Simulation Log tab/menu did not open (no messages or simulation has not run yet).',
+      };
+    }
+    await desktop('menu', { pid: targetPid, command: simLogMenu.command });
+    const opened = await pollState(
+      async () => {
+        const dlg = await inspect(targetPid, 'dialogs');
+        const classic = dlg.controls.find((c) => c.enabled && c.class === '#32770');
+        if (classic) return { mode: 'dialog' as const, dlgWin: classic };
+        const winLog = await readSimLogWindow(targetPid, false).catch(() => null);
+        if (winLog?.found) return { mode: 'window' as const, winLog };
+        return null;
+      },
+      (res) => Boolean(res),
+      2000,
+      80,
+    );
+    if (!opened.matched || !opened.value) {
+      return {
+        pid: targetPid,
+        source: 'simulation_log_unavailable',
+        complete: false,
+        ...(sb ? { statusBar: sb } : {}),
+        lineCount: 0,
+        errorCount: 0,
+        warningCount: 0,
+        errors: [],
+        warnings: [],
+        lines: [],
+        note: 'Simulation Log dialog/window did not open within 2000ms',
+      };
+    }
+    if (opened.value.mode === 'dialog') {
+      source = 'simulation_log_dialog';
+      const dlgWin = opened.value.dlgWin;
+      dialogTitle = dlgWin.name;
+      const full = await inspect(targetPid);
+      const insideDlg = full.controls.filter(
+        (c) =>
+          c.x >= dlgWin.x &&
+          c.y >= dlgWin.y &&
+          c.x + c.width <= dlgWin.x + dlgWin.width + 2 &&
+          c.y + c.height <= dlgWin.y + dlgWin.height + 2 &&
+          c.type !== 'ControlType.Button' &&
+          c.type !== 'ControlType.TitleBar' &&
+          c.type !== 'ControlType.MenuItem',
+      );
+      const rawLines = insideDlg
+        .map((c) => (c.value || c.name || '').trim())
+        .filter((line) => line.length > 0 && !/^(OK|Cancel|Close|Help|Clear|Save)$/i.test(line));
+      uniqueLines = [...new Set(rawLines)];
+      await keys('{ESC}', targetPid).catch(() => {});
+    } else {
+      source = 'simulation_log_window';
+      dialogTitle = opened.value.winLog.title ?? 'Simulation Log';
+      uniqueLines = opened.value.winLog.lines ?? [];
+      await keys('{ESC}', targetPid).catch(() => {});
+    }
   }
   const errors = uniqueLines.filter((l) => /\b(error|fatal|failed|contention)\b/i.test(l));
   const warnings = uniqueLines.filter((l) => /\b(warn|warning|floating|unconnected)\b/i.test(l));
@@ -1405,14 +1485,16 @@ export async function setupSheet(opts: SetupSheetOptions) {
   return out;
 }
 
+export type DeleteMethod = 'auto' | 'double_right_click' | 'left_delete';
+
 export type DeleteItem =
-  | { kind: 'point'; x: number; y: number }
+  | { kind: 'point'; x: number; y: number; method?: DeleteMethod }
   | { kind: 'box'; x: number; y: number; toX: number; toY: number; steps?: number };
 
 export async function deleteItems(
   snapshotId: string,
   items: DeleteItem[],
-  opts: { settleMs?: number; rescanAfter?: boolean; verify?: boolean } = {},
+  opts: { method?: DeleteMethod; settleMs?: number; rescanAfter?: boolean; verify?: boolean } = {},
 ) {
   if (!items.length || items.length > 40) throw new Error('Expected 1..40 delete items');
   const s = snapshotTarget(snapshotId);
@@ -1426,19 +1508,16 @@ export async function deleteItems(
     name: 'Selection Mode',
     automationId: 'Item 4096',
   });
-  const settleMs = opts.settleMs ?? 55;
+  const settleMs = opts.settleMs ?? 40;
+  const defaultMethod: DeleteMethod = opts.method ?? 'auto';
   let deleted = 0;
   let failedAt = -1;
   let failure: string | undefined;
-  const chunkSize = 18; // 18 * 2 = 36 actions <= 40
-  for (let start = 0; start < items.length; start += chunkSize) {
-    const slice = items.slice(start, start + chunkSize);
-    const actions: BatchAction[] = [];
-    for (const item of slice) {
-      if (item.kind === 'point') {
-        actions.push({ kind: 'click', x: item.x, y: item.y, button: 'left', double: false });
-      } else {
-        actions.push({
+  // Build per-item action groups (1 action for double_right_click, 2 actions for drag_box/left_delete)
+  const itemGroups: BatchAction[][] = items.map((item) => {
+    if (item.kind === 'box') {
+      return [
+        {
           kind: 'drag',
           x: item.x,
           y: item.y,
@@ -1446,14 +1525,45 @@ export async function deleteItems(
           toY: item.toY,
           button: 'left',
           steps: item.steps ?? 6,
-        });
-      }
-      actions.push({ kind: 'key', keys: PROTEUS_KEY_MAP.delete });
+        },
+        { kind: 'key', keys: PROTEUS_KEY_MAP.delete },
+      ];
     }
+    const m = item.method ?? defaultMethod;
+    if (m === 'left_delete') {
+      return [
+        { kind: 'click', x: item.x, y: item.y, button: 'left', double: false },
+        { kind: 'key', keys: PROTEUS_KEY_MAP.delete },
+      ];
+    }
+    // Default for point ('auto' / 'double_right_click'): double right-click safely deletes
+    // Active Components (LOGICSTATE/LOGICTOGGLE) & wires without accidentally toggling 0<->1.
+    return [{ kind: 'click', x: item.x, y: item.y, button: 'right', double: true }];
+  });
+  let idx = 0;
+  while (idx < itemGroups.length) {
+    const actions: BatchAction[] = [];
+    const groupSizes: number[] = [];
+    while (idx < itemGroups.length && actions.length + itemGroups[idx].length <= 36) {
+      actions.push(...itemGroups[idx]);
+      groupSizes.push(itemGroups[idx].length);
+      idx++;
+    }
+    const batchStartIdx = idx - groupSizes.length;
     const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
-    deleted += Math.floor((res.completed ?? 0) / 2);
+    let rem = res.completed ?? 0;
+    let doneInBatch = 0;
+    for (const sz of groupSizes) {
+      if (rem >= sz) {
+        rem -= sz;
+        doneInBatch++;
+      } else {
+        break;
+      }
+    }
+    deleted += doneInBatch;
     if (res.partial) {
-      failedAt = start + Math.floor((res.completed ?? 0) / 2);
+      failedAt = batchStartIdx + doneInBatch;
       failure = res.failure;
       break;
     }
@@ -1498,17 +1608,30 @@ export type PlaceTerminalsOptions = {
   items?: PlaceTerminalItem[];
   series?: LabelSeriesSpec[];
   pickupPoint?: { x: number; y: number };
+  gridPitchPx?: number;
   settleMs?: number;
   guardCanvasEdge?: boolean;
   rescanAfter?: boolean;
   verify?: boolean;
 };
 
-function defaultPickupPoint(bounds: Inspection['bounds']) {
-  return {
-    x: Math.max(220, Math.min(bounds.width - 80, Math.round(bounds.width * 0.52))),
-    y: Math.max(180, Math.min(bounds.height - 120, Math.round(bounds.height * 0.28))),
-  };
+export function computeTerminalLabelOffset(
+  orientation: Orientation,
+  gridPitchPx = 12,
+): { dx: number; dy: number } {
+  const dist = Math.max(3, Math.round(gridPitchPx * 0.78));
+  if (orientation === 'mirror_x') return { dx: dist, dy: 0 };
+  if (orientation === 'default') return { dx: -dist, dy: 0 };
+  if (orientation === 'rotate_cw') return { dx: 0, dy: dist };
+  if (orientation === 'rotate_ccw') return { dx: 0, dy: -dist };
+  return { dx: -dist, dy: 0 };
+}
+
+function previewClickPoint(x: number, y: number, bounds: Inspection['bounds']) {
+  // Offset preview click by +5px (or -5px near right edge) so click #1 -> click #2
+  // avoids BOTH shared pickup collisions and the 500ms Windows double-click guard!
+  const px = x + 5 < bounds.width - 24 ? x + 5 : Math.max(165, x - 5);
+  return { x: px, y };
 }
 
 export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOptions) {
@@ -1521,14 +1644,16 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
   const terminalType = opts.terminalType ?? 'DEFAULT';
   const orientation: Orientation = opts.orientation ?? 'default';
   const guardEdge = opts.guardCanvasEdge !== false;
-  const pickup = opts.pickupPoint ?? defaultPickupPoint(s.bounds);
-  const defOffX = orientation === 'mirror_x' ? 6 : orientation === 'default' ? -6 : 0;
-  const defOffY = orientation === 'rotate_cw' ? 6 : orientation === 'rotate_ccw' ? -6 : 0;
+  const pickup = opts.pickupPoint;
+  const { dx: defOffX, dy: defOffY } = computeTerminalLabelOffset(
+    orientation,
+    opts.gridPitchPx ?? 12,
+  );
   if (guardEdge) {
-    assertSafeCanvasPoint(pickup.x, pickup.y, s.bounds);
+    if (pickup) assertSafeCanvasPoint(pickup.x, pickup.y, s.bounds);
     for (const it of items) assertSafeCanvasPoint(it.x, it.y, s.bounds);
   } else {
-    checkPoint(pickup.x, pickup.y, s.bounds);
+    if (pickup) checkPoint(pickup.x, pickup.y, s.bounds);
     for (const it of items) checkPoint(it.x, it.y, s.bounds);
   }
   for (const it of items) {
@@ -1556,13 +1681,14 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
       await desktop('click_control', { pid: s.pid, ...ORIENTATION_CONTROLS[orientation].apply });
       orientationApplied = true;
     }
-    const settleMs = opts.settleMs ?? 55;
+    const settleMs = opts.settleMs ?? 35;
     const chunkSize = 18;
     for (let start = 0; start < items.length; start += chunkSize) {
       const slice = items.slice(start, start + chunkSize);
       const actions: BatchAction[] = [];
       for (const it of slice) {
-        actions.push({ kind: 'click', x: pickup.x, y: pickup.y, button: 'left', double: false });
+        const pre = pickup ?? previewClickPoint(it.x, it.y, s.bounds);
+        actions.push({ kind: 'click', x: pre.x, y: pre.y, button: 'left', double: false });
         actions.push({ kind: 'click', x: it.x, y: it.y, button: 'left', double: false });
       }
       const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
@@ -1602,7 +1728,7 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
           label: it.label!.trim(),
           double: true,
         })),
-        { dialogPattern: 'Terminal|Label|标号', settleMs: opts.settleMs ?? 50 },
+        { dialogPattern: 'Terminal|Label|标号', settleMs: opts.settleMs ?? 40 },
       );
       labeled = lblRes.labeled ?? 0;
       labelResults = lblRes.results;
@@ -1669,12 +1795,12 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
   const s = snapshotTarget(snapshotId);
   const orientation: Orientation = opts.orientation ?? 'default';
   const guardEdge = opts.guardCanvasEdge !== false;
-  const pickup = opts.pickupPoint ?? defaultPickupPoint(s.bounds);
+  const pickup = opts.pickupPoint;
   if (guardEdge) {
-    assertSafeCanvasPoint(pickup.x, pickup.y, s.bounds);
+    if (pickup) assertSafeCanvasPoint(pickup.x, pickup.y, s.bounds);
     for (const it of items) assertSafeCanvasPoint(it.x, it.y, s.bounds);
   } else {
-    checkPoint(pickup.x, pickup.y, s.bounds);
+    if (pickup) checkPoint(pickup.x, pickup.y, s.bounds);
     for (const it of items) checkPoint(it.x, it.y, s.bounds);
   }
   const toToggle = items
@@ -1717,13 +1843,14 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
       await desktop('click_control', { pid: s.pid, ...ORIENTATION_CONTROLS[orientation].apply });
       orientationApplied = true;
     }
-    const settleMs = opts.settleMs ?? 55;
+    const settleMs = opts.settleMs ?? 35;
     const chunkSize = 18;
     for (let start = 0; start < items.length; start += chunkSize) {
       const slice = items.slice(start, start + chunkSize);
       const actions: BatchAction[] = [];
       for (const it of slice) {
-        actions.push({ kind: 'click', x: pickup.x, y: pickup.y, button: 'left', double: false });
+        const pre = pickup ?? previewClickPoint(it.x, it.y, s.bounds);
+        actions.push({ kind: 'click', x: pre.x, y: pre.y, button: 'left', double: false });
         actions.push({ kind: 'click', x: it.x, y: it.y, button: 'left', double: false });
       }
       const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
@@ -1757,7 +1884,7 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
       button: 'left',
       double: false,
     }));
-    const tRes = await batch(snapshotId, toggleActions, opts.settleMs ?? 80, false, {
+    const tRes = await batch(snapshotId, toggleActions, opts.settleMs ?? 50, false, {
       returnImage: false,
     });
     toggled = tRes.completed ?? 0;
@@ -2262,6 +2389,75 @@ export async function proteusView(opts: {
   return out;
 }
 
+export function selectPostZoomIcBox(
+  icBoxes: IcBox[] | undefined,
+  bounds: { width: number; height: number },
+  side: 'left' | 'right' | 'top' | 'bottom',
+  expectedPinCount: number,
+  preZoomAspect?: number,
+): IcBox | undefined {
+  if (!icBoxes?.length) return undefined;
+  const cx = bounds.width / 2;
+  const cy = bounds.height / 2;
+  const candidates = icBoxes.filter((b) => (b.pins?.[side]?.length ?? 0) >= expectedPinCount);
+  const pool = candidates.length ? candidates : icBoxes;
+  return [...pool].sort((a, b) => {
+    const da = Math.hypot(a.centerX - cx, a.centerY - cy);
+    const db = Math.hypot(b.centerX - cx, b.centerY - cy);
+    if (Math.abs(da - db) > 25) return da - db;
+    if (preZoomAspect) {
+      const aa = Math.abs(a.width / Math.max(1, a.height) - preZoomAspect);
+      const ab = Math.abs(b.width / Math.max(1, b.height) - preZoomAspect);
+      return aa - ab;
+    }
+    return da - db;
+  })[0];
+}
+
+export async function ensurePrecisionZoom(
+  pid: number,
+  targetX?: number,
+  targetY?: number,
+  minGridPitchPx = 10,
+  initialScan?: any,
+) {
+  let scan =
+    initialScan ??
+    (await scanCanvas({
+      pid,
+      icBoxes: true,
+      pinTips: true,
+      logicDots: false,
+      returnImage: false,
+    }));
+  let pitch = scan.gridPitchPx ?? 0;
+  let zoomed = false;
+  if (pitch > 0 && pitch < minGridPitchPx) {
+    if (targetX !== undefined && targetY !== undefined) {
+      await proteusView({
+        pid,
+        action: 'center_at',
+        x: targetX,
+        y: targetY,
+        rescanAfter: false,
+      }).catch(() => {});
+    }
+    for (let step = 0; step < 3 && pitch < minGridPitchPx; step++) {
+      await proteusView({ pid, action: 'zoom_in', steps: 1, rescanAfter: false });
+      scan = await scanCanvas({
+        pid,
+        icBoxes: true,
+        pinTips: true,
+        logicDots: false,
+        returnImage: false,
+      });
+      pitch = scan.gridPitchPx ?? pitch;
+      zoomed = true;
+    }
+  }
+  return { snapshotId: scan.snapshotId, gridPitchPx: pitch || 12, zoomed, scan };
+}
+
 export async function wireBusPins(
   snapshotId: string,
   opts: {
@@ -2273,6 +2469,8 @@ export async function wireBusPins(
     labels: string[];
     stubGrids?: number;
     gridPitchPx?: number;
+    autoZoom?: boolean;
+    minGridPitchPx?: number;
     terminalType?: 'DEFAULT' | 'GROUND' | 'POWER' | 'INPUT' | 'OUTPUT' | 'BIDIR' | 'BUS';
     orientation?: Orientation;
     settleMs?: number;
@@ -2292,7 +2490,7 @@ export async function wireBusPins(
     if (opts.icBoxIndex === undefined) {
       throw new Error('Provide either pins or icBoxIndex');
     }
-    const scan = await scanCanvas({
+    let scan = await scanCanvas({
       pid: s.pid,
       icBoxes: true,
       pinTips: true,
@@ -2300,8 +2498,27 @@ export async function wireBusPins(
       returnImage: false,
     });
     activeSnap = scan.snapshotId;
-    const box = scan.icBoxes?.[opts.icBoxIndex] as IcBox | undefined;
-    if (!box?.pins) throw new Error(`IC box index ${opts.icBoxIndex} not found or has no pinTips`);
+    const initBox = scan.icBoxes?.[opts.icBoxIndex] as IcBox | undefined;
+    if (!initBox?.pins) throw new Error(`IC box index ${opts.icBoxIndex} not found or has no pinTips`);
+    const preZoomAspect = initBox.width / Math.max(1, initBox.height);
+    const neededPins = (opts.startPin ?? 0) + (opts.count ?? expanded.length);
+    let box: IcBox | undefined = initBox;
+    // Auto-zoom guard: if gridPitchPx < 10px, center on IC and zoom in before wiring
+    if (opts.autoZoom !== false && (scan.gridPitchPx ?? 12) < (opts.minGridPitchPx ?? 10)) {
+      const z = await ensurePrecisionZoom(
+        s.pid,
+        initBox.centerX,
+        initBox.centerY,
+        opts.minGridPitchPx ?? 10,
+        scan,
+      );
+      activeSnap = z.snapshotId;
+      scan = z.scan;
+      box = z.zoomed
+        ? selectPostZoomIcBox(scan.icBoxes, scan.bounds, side, neededPins, preZoomAspect)
+        : (scan.icBoxes?.[opts.icBoxIndex] as IcBox | undefined);
+    }
+    if (!box?.pins) throw new Error(`Target IC box not found after zoom (index=${opts.icBoxIndex})`);
     const sidePins = box.pins[side] ?? [];
     const start = opts.startPin ?? 0;
     const count = opts.count ?? expanded.length;
@@ -2319,32 +2536,6 @@ export async function wireBusPins(
   const tips = pins.map((p) => ({ x: p.x + dx, y: p.y + dy }));
   for (const p of pins) assertSafeCanvasPoint(p.x, p.y, s.bounds);
   for (const t of tips) assertSafeCanvasPoint(t.x, t.y, s.bounds);
-  if (stubGrids > 0) {
-    await desktop('click_control', {
-      pid: s.pid,
-      name: 'Selection Mode',
-      automationId: 'Item 4096',
-    });
-    const chunkSize = 18;
-    for (let start = 0; start < pins.length; start += chunkSize) {
-      const actions: BatchAction[] = [];
-      for (let i = start; i < Math.min(pins.length, start + chunkSize); i++) {
-        actions.push({ kind: 'click', x: pins[i].x, y: pins[i].y, button: 'left', double: false });
-        actions.push({ kind: 'click', x: tips[i].x, y: tips[i].y, button: 'left', double: false });
-      }
-      const bRes = await batch(activeSnap, actions, opts.settleMs ?? 55, false, {
-        returnImage: false,
-      });
-      if (bRes.partial) {
-        return {
-          snapshotId: activeSnap,
-          wired: start + Math.floor((bRes.completed ?? 0) / 2),
-          verified: false,
-          failure: bRes.failure,
-        };
-      }
-    }
-  }
   const orientation: Orientation =
     opts.orientation ??
     (side === 'right'
@@ -2354,13 +2545,57 @@ export async function wireBusPins(
         : side === 'top'
           ? 'rotate_ccw'
           : 'default');
+  // Golden Rule: place DEFAULT terminals FIRST so wires terminate on existing pins (no ClipCursor trap!)
   const termRes = await placeTerminals(activeSnap, {
     terminalType: opts.terminalType ?? 'DEFAULT',
     orientation,
+    gridPitchPx: pitch,
     items: tips.map((t, i) => ({ x: t.x, y: t.y, label: expanded[i] })),
-    settleMs: opts.settleMs ?? 55,
-    verify: opts.verify,
+    settleMs: opts.settleMs ?? 35,
   });
+  if (!termRes.verified) {
+    return {
+      snapshotId: termRes.snapshotId,
+      side,
+      stubGrids,
+      gridPitchPx: pitch,
+      wired: 0,
+      placed: termRes.placed,
+      labeled: termRes.labeled,
+      failedAt: termRes.failedAt,
+      failure: termRes.failure,
+      verified: false,
+    };
+  }
+  if (stubGrids > 0) {
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    });
+    const chunkSize = 11; // 11 * 3 (start, end, escape) = 33 <= 40
+    for (let start = 0; start < pins.length; start += chunkSize) {
+      const actions: BatchAction[] = [];
+      for (let i = start; i < Math.min(pins.length, start + chunkSize); i++) {
+        actions.push({ kind: 'click', x: pins[i].x, y: pins[i].y, button: 'left', double: false });
+        actions.push({ kind: 'click', x: tips[i].x, y: tips[i].y, button: 'left', double: false });
+        actions.push({ kind: 'escape' });
+      }
+      const bRes = await batch(activeSnap, actions, opts.settleMs ?? 35, false, {
+        returnImage: false,
+      });
+      if (bRes.partial) {
+        return {
+          snapshotId: activeSnap,
+          wired: start + Math.floor((bRes.completed ?? 0) / 3),
+          placed: termRes.placed,
+          labeled: termRes.labeled,
+          verified: false,
+          failure: bRes.failure,
+        };
+      }
+    }
+  }
   return {
     snapshotId: termRes.snapshotId,
     side,
@@ -2370,9 +2605,8 @@ export async function wireBusPins(
     placed: termRes.placed,
     labeled: termRes.labeled,
     failedAt: termRes.failedAt,
-    ...(termRes.failure ? { failure: termRes.failure } : {}),
-    verified: termRes.verified,
-    ...(termRes.audit ? { audit: termRes.audit } : {}),
+    verified: true,
+    ...(opts.verify ? { audit: await auditCircuit(s.pid) } : {}),
   };
 }
 
@@ -2384,6 +2618,7 @@ export async function connectBus(
         from: { x: number; y: number }[];
         to: { x: number; y: number }[];
         bend?: 'horizontal' | 'vertical';
+        waypoints?: { x: number; y: number }[][];
         labels?: string[];
         settleMs?: number;
         verify?: boolean;
@@ -2426,12 +2661,20 @@ export async function connectBus(
         { kind: 'click', x: a.x, y: a.y, button: 'left', double: false },
       ];
       let segEnd = b;
-      if (a.x !== b.x && a.y !== b.y) {
+      const wps = opts.waypoints?.[i];
+      if (wps?.length) {
+        for (const wp of wps) {
+          assertSafeCanvasPoint(wp.x, wp.y, s.bounds);
+          grp.push({ kind: 'click', x: wp.x, y: wp.y, button: 'left', double: false });
+        }
+        segEnd = wps[0];
+      } else if (a.x !== b.x && a.y !== b.y) {
         const corner = bend === 'horizontal' ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
         grp.push({ kind: 'click', x: corner.x, y: corner.y, button: 'left', double: false });
         segEnd = corner;
       }
       grp.push({ kind: 'click', x: b.x, y: b.y, button: 'left', double: false });
+      grp.push({ kind: 'escape' });
       wireGroups.push(grp);
       if (labels.length) {
         labelPts.push({
@@ -2460,7 +2703,7 @@ export async function connectBus(
     let failed = false;
     let failure: string | undefined;
     for (const chunk of chunks) {
-      const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 55, false, {
+      const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 35, false, {
         returnImage: false,
       });
       if (bRes.partial) {
@@ -2471,7 +2714,7 @@ export async function connectBus(
     }
     let labelRes: any;
     if (!failed && labelPts.length) {
-      labelRes = await labelWires(snapshotId, labelPts, opts.settleMs ?? 50);
+      labelRes = await labelWires(snapshotId, labelPts, opts.settleMs ?? 40);
       if (labelRes.failedAt !== -1) {
         failed = true;
         failure = labelRes.results?.[labelRes.failedAt]?.error ?? 'Bus wire labeling failed';
@@ -2506,6 +2749,7 @@ export async function connectBus(
     railGroups.push([
       { kind: 'click', x: p.x, y: p.y, button: 'left', double: false },
       { kind: 'click', x: rp.x, y: rp.y, button: 'left', double: false },
+      { kind: 'escape' },
     ]);
     railPts.push(rp);
   }
@@ -2516,6 +2760,7 @@ export async function connectBus(
     railGroups.push([
       { kind: 'click', x: start.x, y: start.y, button: 'left', double: false },
       { kind: 'click', x: end.x, y: end.y, button: 'left', double: false },
+      { kind: 'escape' },
     ]);
   }
   if (opts.terminalAt) assertSafeCanvasPoint(opts.terminalAt.x, opts.terminalAt.y, s.bounds);
@@ -2537,7 +2782,7 @@ export async function connectBus(
   let failed = false;
   let failure: string | undefined;
   for (const chunk of railChunks) {
-    const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 55, false, {
+    const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 35, false, {
       returnImage: false,
     });
     if (bRes.partial) {
@@ -2550,9 +2795,9 @@ export async function connectBus(
     const termPt = opts.terminalAt ?? railPts[railPts.length - 1];
     const tRes = await placeTerminals(snapshotId, {
       terminalType: opts.terminalType,
-      orientation: opts.terminalType === 'GROUND' ? 'default' : 'default',
+      orientation: 'default',
       items: [{ x: termPt.x, y: termPt.y }],
-      settleMs: opts.settleMs ?? 55,
+      settleMs: opts.settleMs ?? 35,
     });
     if (!tRes.verified) {
       failed = true;
@@ -2736,6 +2981,98 @@ export async function truthTable(opts: {
   };
 }
 
+export type GraphicsBoxSpec = {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  title?: string;
+  titleX?: number;
+  titleY?: number;
+};
+
+export async function drawGraphicsBox(
+  snapshotId: string,
+  boxes: GraphicsBoxSpec[],
+  opts: { settleMs?: number; guardCanvasEdge?: boolean } = {},
+) {
+  if (!boxes.length || boxes.length > 12) throw new Error('Expected 1..12 graphics boxes');
+  const s = snapshotTarget(snapshotId);
+  const guardEdge = opts.guardCanvasEdge !== false;
+  for (const b of boxes) {
+    if (guardEdge) {
+      assertSafeCanvasPoint(b.x1, b.y1, s.bounds);
+      assertSafeCanvasPoint(b.x2, b.y2, s.bounds);
+    } else {
+      checkPoint(b.x1, b.y1, s.bounds);
+      checkPoint(b.x2, b.y2, s.bounds);
+    }
+    if (b.title) {
+      const tx = b.titleX ?? Math.min(b.x1, b.x2) + 8;
+      const ty = b.titleY ?? Math.max(135, Math.min(b.y1, b.y2) - 10);
+      checkPoint(tx, ty, s.bounds);
+    }
+  }
+  noDialog(await inspect(s.pid, 'dialogs'));
+  const settleMs = opts.settleMs ?? 35;
+  await desktop('click_control', {
+    pid: s.pid,
+    name: '2D Graphics Box Mode',
+    automationId: 'Item 4129',
+  });
+  let drawn = 0;
+  let titled = 0;
+  let failure: string | undefined;
+  try {
+    const actions: BatchAction[] = [];
+    for (const b of boxes) {
+      actions.push({ kind: 'click', x: b.x1, y: b.y1, button: 'left', double: false });
+      actions.push({ kind: 'click', x: b.x2, y: b.y2, button: 'left', double: false });
+      actions.push({ kind: 'escape' });
+    }
+    const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
+    drawn = Math.floor((res.completed ?? 0) / 3);
+    if (res.partial) failure = res.failure;
+    const withTitle = boxes.filter((b) => typeof b.title === 'string' && b.title.trim().length > 0);
+    if (!failure && withTitle.length > 0) {
+      await desktop('click_control', {
+        pid: s.pid,
+        name: '2D Graphics Text Mode',
+        automationId: 'Item 4133',
+      });
+      const tRes = await labelPoints(
+        snapshotId,
+        withTitle.map((b) => ({
+          x: b.titleX ?? Math.min(b.x1, b.x2) + 8,
+          y: b.titleY ?? Math.max(135, Math.min(b.y1, b.y2) - 10),
+          label: b.title!.trim(),
+          double: false,
+        })),
+        { dialogPattern: 'Text|Graphics|String|文本', settleMs },
+      );
+      titled = tRes.labeled ?? 0;
+      if (tRes.failedAt !== -1) {
+        failure = tRes.results?.[tRes.failedAt]?.error ?? '2D Graphics text placement failed';
+      }
+    }
+  } finally {
+    await keys('{ESC}', s.pid).catch(() => {});
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    }).catch(() => {});
+  }
+  return {
+    snapshotId,
+    drawn,
+    titled,
+    total: boxes.length,
+    verified: !failure && drawn === boxes.length,
+    ...(failure ? { failure } : {}),
+  };
+}
+
 export async function buildTestbench(
   snapshotId: string,
   opts: {
@@ -2743,9 +3080,15 @@ export async function buildTestbench(
     originY: number;
     gridPitchPx?: number;
     rowSpacingGrids?: number;
-    pulseInputs?: { name: string; activeLow?: boolean }[];
+    maxInputRowsPerCol?: number;
+    pulseInputs?: { name: string; activeLow?: boolean; initialState?: 'Low' | 'High' }[];
     stateInputs?: { name: string; defaultState?: 0 | 1; activeLow?: boolean }[];
     outputBuses?: { busName: string; labels: string[] }[];
+    useStateForActiveLow?: boolean;
+    autoWire?: boolean;
+    drawFrames?: boolean;
+    frameTitles?: { inputs?: string; outputs?: string };
+    verify?: boolean;
     projectFile?: string;
     mapOutputPath?: string;
     settleMs?: number;
@@ -2755,9 +3098,13 @@ export async function buildTestbench(
   const pulseInputs = opts.pulseInputs ?? [];
   const stateInputs = opts.stateInputs ?? [];
   const outputBuses = opts.outputBuses ?? [];
-  const activeHighCount = pulseInputs.filter((p) => !p.activeLow).length;
-  const stateCount = pulseInputs.filter((p) => p.activeLow).length + stateInputs.length;
-  if (activeHighCount > 30) throw new Error(`Too many active-HIGH pulse inputs (${activeHighCount} > 30)`);
+  const useStateForActiveLow = opts.useStateForActiveLow === true;
+  const toggleCount = useStateForActiveLow
+    ? pulseInputs.filter((p) => !p.activeLow).length
+    : pulseInputs.length;
+  const stateCount =
+    (useStateForActiveLow ? pulseInputs.filter((p) => p.activeLow).length : 0) + stateInputs.length;
+  if (toggleCount > 30) throw new Error(`Too many LOGICTOGGLE pulse inputs (${toggleCount} > 30)`);
   if (stateCount > 30) throw new Error(`Too many LOGICSTATE inputs (${stateCount} > 30)`);
   const expandedBuses = outputBuses.map((bus) => {
     const expanded = expandLabels(bus.labels);
@@ -2804,49 +3151,94 @@ export async function buildTestbench(
     });
     pitch = scan.gridPitchPx ?? 12;
   }
-  const rowStep = Math.round((opts.rowSpacingGrids ?? 3) * pitch);
+  const rowGrids = opts.rowSpacingGrids ?? 3;
+  const maxRowsPerCol = opts.maxInputRowsPerCol ?? 6;
+  const rowY = (idx: number) => Math.round(opts.originY + idx * rowGrids * pitch);
   const controls: Record<string, TestbenchControlEntry> = {};
   const probes: ProbePoint[] = [];
   const buses: Record<string, string[]> = {};
   const notes: string[] = [];
-  let curX = opts.originX;
-  const termOffset = Math.round(3 * pitch);
-  const activeHighPulses: { name: string; x: number; y: number }[] = [];
-  const stateItems: { name: string; x: number; y: number; defaultState: 0 | 1; activeLow?: boolean }[] = [];
-  let y = opts.originY;
 
+  // Real Proteus 8.17 geometry (float pitch, rounded from origin -> zero drift):
+  // LOGICSTATE/LOGICTOGGLE placed at (x,y): pin tip at +2*pitch, body center at -1.25*pitch
+  // DEFAULT mirror_x terminal at x + 3*pitch -> left pin tip at x + 2*pitch (auto-wired)
+  // Output DEFAULT terminal at termX -> right pin tip at termX + 1*pitch; LOGICPROBE at termX + 3*pitch -> left pin tip at termX + 2*pitch -> auto-wire 1-grid bridge!
+  const termOffset = Math.round(3 * pitch);
+  const inputPinOff = Math.round(2 * pitch);
+  const inputBodyOff = -Math.round(1.25 * pitch);
+  const probeBodyOff = Math.round(1.4 * pitch);
+  const outTermPinOff = Math.round(1 * pitch);
+  const outProbePinOff = Math.round(2 * pitch);
+
+  type PlannedToggle = { name: string; x: number; y: number; activeLow: boolean; initialState: 'Low' | 'High' };
+  type PlannedState = { name: string; x: number; y: number; defaultState: 0 | 1; activeLow?: boolean };
+  const toggleItems: PlannedToggle[] = [];
+  const stateItems: PlannedState[] = [];
+  const allInputs: ({ kind: 'toggle'; p: { name: string; activeLow?: boolean; initialState?: 'Low' | 'High' } } | { kind: 'state'; st: { name: string; defaultState?: 0 | 1; activeLow?: boolean } })[] = [];
   for (const p of pulseInputs) {
-    if (p.activeLow) {
-      notes.push(`"${p.name}" is active-LOW pulse -> placed as LOGICSTATE (idle=1) instead of LOGICTOGGLE`);
-      stateItems.push({ name: p.name, x: curX, y, defaultState: 1, activeLow: true });
+    if (p.activeLow && useStateForActiveLow) {
+      notes.push(`"${p.name}" is active-LOW pulse -> placed as LOGICSTATE (idle=1) per useStateForActiveLow=true`);
+      allInputs.push({ kind: 'state', st: { name: p.name, defaultState: 1, activeLow: true } });
     } else {
-      activeHighPulses.push({ name: p.name, x: curX, y });
+      allInputs.push({ kind: 'toggle', p });
     }
-    y += rowStep;
   }
   for (const st of stateInputs) {
-    const def: 0 | 1 = st.defaultState ?? (st.activeLow ? 1 : 0);
-    stateItems.push({ name: st.name, x: curX, y, defaultState: def, activeLow: st.activeLow });
-    y += rowStep;
+    allInputs.push({ kind: 'state', st });
   }
-  // Pre-validate all planned coordinates before placing anything
-  for (const p of activeHighPulses) {
+
+  let planX = opts.originX;
+  let inputMinX = opts.originX;
+  let inputMaxX = opts.originX;
+  let inputMaxY = opts.originY;
+  const numInputCols = allInputs.length ? Math.ceil(allInputs.length / maxRowsPerCol) : 0;
+  for (let c = 0; c < numInputCols; c++) {
+    const colSlice = allInputs.slice(c * maxRowsPerCol, (c + 1) * maxRowsPerCol);
+    const colLabels = colSlice.map((it) => (it.kind === 'toggle' ? it.p.name : it.st.name));
+    for (let r = 0; r < colSlice.length; r++) {
+      const y = rowY(r);
+      if (y > inputMaxY) inputMaxY = y;
+      const entry = colSlice[r];
+      if (entry.kind === 'toggle') {
+        const isAL = Boolean(entry.p.activeLow || entry.p.initialState === 'High');
+        const initSt: 'Low' | 'High' = entry.p.initialState ?? (isAL ? 'High' : 'Low');
+        toggleItems.push({ name: entry.p.name, x: planX, y, activeLow: isAL, initialState: initSt });
+      } else {
+        const def: 0 | 1 = entry.st.defaultState ?? (entry.st.activeLow ? 1 : 0);
+        stateItems.push({ name: entry.st.name, x: planX, y, defaultState: def, activeLow: entry.st.activeLow });
+      }
+    }
+    const colSpace = computeLabelSpacingGrids(colLabels, 'testbench_col', { partWidthGrids: 6 });
+    const colWidthPx = Math.round(colSpace.grids * pitch);
+    inputMaxX = planX + colWidthPx;
+    planX += colWidthPx;
+  }
+
+  // Pre-validate all planned input coordinates (including clickable body center)
+  for (const p of toggleItems) {
     assertSafeCanvasPoint(p.x, p.y, s.bounds);
+    assertSafeCanvasPoint(p.x + inputBodyOff, p.y, s.bounds);
     assertSafeCanvasPoint(p.x + termOffset, p.y, s.bounds);
   }
   for (const st of stateItems) {
     assertSafeCanvasPoint(st.x, st.y, s.bounds);
+    assertSafeCanvasPoint(st.x + inputBodyOff, st.y, s.bounds);
     assertSafeCanvasPoint(st.x + termOffset, st.y, s.bounds);
   }
-  let planX = curX;
-  if (pulseInputs.length || stateInputs.length) {
-    const allInLabels = [
-      ...pulseInputs.map((p) => p.name),
-      ...stateInputs.map((st) => st.name),
-    ];
-    const colSpace = computeLabelSpacingGrids(allInLabels, 'testbench_col', { partWidthGrids: 6 });
-    planX += Math.round(colSpace.grids * pitch);
+
+  // Reserve explicit label-aware separation between INPUTS frame and first OUTPUTS terminal labels
+  let outLeftPadPx = Math.round(3.5 * pitch);
+  if (expandedBuses.length > 0) {
+    const firstBusSpace = computeLabelSpacingGrids(expandedBuses[0].expanded, 'wired_bus');
+    outLeftPadPx = Math.max(outLeftPadPx, Math.round((firstBusSpace.maxChars * 0.85 + 2.5) * pitch));
+    if (numInputCols > 0) {
+      planX += outLeftPadPx;
+    }
   }
+
+  const outputMinX = planX;
+  let outputMaxX = planX;
+  let outputMaxY = opts.originY;
   const plannedBuses: {
     busName: string;
     expanded: string[];
@@ -2860,44 +3252,91 @@ export async function buildTestbench(
     const probeX = planX + termOffset;
     const rowItems = b.expanded.map((label, idx) => ({
       label,
-      y: opts.originY + idx * rowStep,
+      y: rowY(idx),
     }));
     for (const it of rowItems) {
       assertSafeCanvasPoint(termX, it.y, s.bounds);
       assertSafeCanvasPoint(probeX, it.y, s.bounds);
+      assertSafeCanvasPoint(probeX + probeBodyOff, it.y, s.bounds);
+      if (it.y > outputMaxY) outputMaxY = it.y;
     }
     plannedBuses.push({ busName: b.busName, expanded: b.expanded, rowItems, termX, probeX });
-    planX += Math.round(colSpace.grids * pitch);
+    const colWidthPx = Math.round(colSpace.grids * pitch);
+    outputMaxX = planX + colWidthPx;
+    planX += colWidthPx;
   }
 
+  const settleMs = opts.settleMs ?? 35;
+  const autoWire = opts.autoWire !== false;
   let placedControls = 0;
   let placedProbes = 0;
-  if (activeHighPulses.length) {
+  let wiredCount = 0;
+  const wirePairsChunked = async (
+    fromPts: { x: number; y: number }[],
+    toPts: { x: number; y: number }[],
+    labelCtx: string,
+  ) => {
+    let total = 0;
+    for (let start = 0; start < fromPts.length; start += 16) {
+      const fSlice = fromPts.slice(start, start + 16);
+      const tSlice = toPts.slice(start, start + 16);
+      const wRes = await connectBus(snapshotId, {
+        mode: 'bus',
+        from: fSlice,
+        to: tSlice,
+        settleMs,
+      });
+      if (!wRes.verified) throw new Error(wRes.failure || `Failed auto-wiring ${labelCtx}`);
+      total += 'wires' in wRes ? wRes.wires : fSlice.length;
+    }
+    return total;
+  };
+
+  if (toggleItems.length) {
     const r = await placeComponents(snapshotId, {
       device: 'LOGICTOGGLE',
-      items: activeHighPulses.map((p) => ({ x: p.x, y: p.y })),
-      settleMs: opts.settleMs ?? 55,
+      items: toggleItems.map((p) => ({ x: p.x, y: p.y })),
+      settleMs,
     });
     if (!r.verified) throw new Error(r.failure || 'Failed placing LOGICTOGGLE pulse inputs');
     placedControls += r.placed;
-    for (const p of activeHighPulses) {
+    for (const p of toggleItems) {
+      const clickX = p.x + inputBodyOff;
+      if (p.initialState === 'High') {
+        const pr = await setComponentPropertiesAt(snapshotId, clickX, p.y, {
+          'Initial State': 'High',
+        });
+        if (!pr.verified) {
+          throw new Error(`Failed setting LOGICTOGGLE "${p.name}" Initial State=High`);
+        }
+        notes.push(`"${p.name}" configured as LOGICTOGGLE with Initial State=High (1-click active-LOW pulse)`);
+      }
       controls[p.name] = {
         name: p.name,
         kind: 'toggle',
-        activeLow: false,
-        x: p.x,
+        activeLow: p.activeLow,
+        defaultState: p.initialState === 'High' ? 1 : 0,
+        x: clickX,
         y: p.y,
-        probeX: p.x,
+        probeX: clickX,
         probeY: p.y,
       };
     }
     const t = await placeTerminals(snapshotId, {
       terminalType: 'DEFAULT',
       orientation: 'mirror_x',
-      items: activeHighPulses.map((p) => ({ x: p.x + termOffset, y: p.y, label: p.name })),
-      settleMs: opts.settleMs ?? 55,
+      gridPitchPx: pitch,
+      items: toggleItems.map((p) => ({ x: p.x + termOffset, y: p.y, label: p.name })),
+      settleMs,
     });
     if (!t.verified) throw new Error(t.failure || 'Failed placing pulse input terminals');
+    if (autoWire) {
+      wiredCount += await wirePairsChunked(
+        toggleItems.map((p) => ({ x: p.x + inputPinOff, y: p.y })),
+        toggleItems.map((p) => ({ x: p.x + termOffset, y: p.y })),
+        'LOGICTOGGLE inputs',
+      );
+    }
   }
 
   if (stateItems.length) {
@@ -2906,51 +3345,101 @@ export async function buildTestbench(
       items: stateItems.map((st) => ({
         x: st.x,
         y: st.y,
-        ...(st.defaultState === 1 ? { toggleOffsetX: 0, toggleOffsetY: 0 } : {}),
+        ...(st.defaultState === 1 ? { toggleOffsetX: inputBodyOff, toggleOffsetY: 0 } : {}),
       })),
-      settleMs: opts.settleMs ?? 55,
+      settleMs,
     });
     if (!r.verified) throw new Error(r.failure || 'Failed placing LOGICSTATE inputs');
     placedControls += r.placed;
     for (const st of stateItems) {
+      const clickX = st.x + inputBodyOff;
       controls[st.name] = {
         name: st.name,
         kind: 'state',
         activeLow: st.activeLow,
         defaultState: st.defaultState,
-        x: st.x,
+        x: clickX,
         y: st.y,
-        probeX: st.x,
+        probeX: clickX,
         probeY: st.y,
       };
     }
     const t = await placeTerminals(snapshotId, {
       terminalType: 'DEFAULT',
       orientation: 'mirror_x',
+      gridPitchPx: pitch,
       items: stateItems.map((st) => ({ x: st.x + termOffset, y: st.y, label: st.name })),
-      settleMs: opts.settleMs ?? 55,
+      settleMs,
     });
     if (!t.verified) throw new Error(t.failure || 'Failed placing state input terminals');
+    if (autoWire) {
+      wiredCount += await wirePairsChunked(
+        stateItems.map((st) => ({ x: st.x + inputPinOff, y: st.y })),
+        stateItems.map((st) => ({ x: st.x + termOffset, y: st.y })),
+        'LOGICSTATE inputs',
+      );
+    }
   }
 
   for (const b of plannedBuses) {
     buses[b.busName] = b.expanded;
-    const pRes = await placeComponents(snapshotId, {
-      device: 'LOGICPROBE',
-      items: b.rowItems.map((it) => ({ x: b.probeX, y: it.y })),
-      settleMs: opts.settleMs ?? 55,
-    });
-    if (!pRes.verified) throw new Error(pRes.failure || `Failed placing LOGICPROBE for ${b.busName}`);
-    placedProbes += pRes.placed;
     const tRes = await placeTerminals(snapshotId, {
       terminalType: 'DEFAULT',
       orientation: 'default',
+      gridPitchPx: pitch,
       items: b.rowItems.map((it) => ({ x: b.termX, y: it.y, label: it.label })),
-      settleMs: opts.settleMs ?? 55,
+      settleMs,
     });
     if (!tRes.verified) throw new Error(tRes.failure || `Failed placing output terminals for ${b.busName}`);
+    const pRes = await placeComponents(snapshotId, {
+      device: 'LOGICPROBE',
+      items: b.rowItems.map((it) => ({ x: b.probeX, y: it.y })),
+      settleMs,
+    });
+    if (!pRes.verified) throw new Error(pRes.failure || `Failed placing LOGICPROBE for ${b.busName}`);
+    placedProbes += pRes.placed;
+    if (autoWire) {
+      // Wire 1-grid bridge between DEFAULT terminal right pin (termX + 1*pitch) and LOGICPROBE left pin (termX + 2*pitch)
+      wiredCount += await wirePairsChunked(
+        b.rowItems.map((it) => ({ x: b.termX + outTermPinOff, y: it.y })),
+        b.rowItems.map((it) => ({ x: b.termX + outProbePinOff, y: it.y })),
+        `LOGICPROBEs for ${b.busName}`,
+      );
+    }
     for (const it of b.rowItems) {
-      probes.push({ name: it.label, x: b.probeX, y: it.y });
+      probes.push({ name: it.label, x: b.probeX + probeBodyOff, y: it.y });
+    }
+  }
+
+  let framesResult: any;
+  if (opts.drawFrames) {
+    const padX = Math.round(2.5 * pitch);
+    const padY = Math.round(1.8 * pitch);
+    const frameBoxes: GraphicsBoxSpec[] = [];
+    let inputBoxX2 = 0;
+    if (numInputCols > 0) {
+      inputBoxX2 = Math.min(s.bounds.width - 50, inputMaxX - Math.round(0.8 * pitch));
+      frameBoxes.push({
+        x1: Math.max(185, inputMinX - padX),
+        y1: Math.max(155, opts.originY - padY),
+        x2: inputBoxX2,
+        y2: Math.min(s.bounds.height - 80, inputMaxY + padY),
+        title: opts.frameTitles?.inputs ?? 'TEST BENCH INPUTS',
+      });
+    }
+    if (plannedBuses.length > 0) {
+      const desiredOutX1 = Math.max(185, outputMinX - outLeftPadPx + Math.round(0.6 * pitch));
+      const outX1 = numInputCols > 0 ? Math.max(inputBoxX2 + Math.round(0.8 * pitch), desiredOutX1) : desiredOutX1;
+      frameBoxes.push({
+        x1: outX1,
+        y1: Math.max(155, opts.originY - padY),
+        x2: Math.min(s.bounds.width - 50, outputMaxX),
+        y2: Math.min(s.bounds.height - 80, outputMaxY + padY),
+        title: opts.frameTitles?.outputs ?? 'TEST BENCH OUTPUTS',
+      });
+    }
+    if (frameBoxes.length) {
+      framesResult = await drawGraphicsBox(snapshotId, frameBoxes, { settleMs });
     }
   }
 
@@ -2965,15 +3454,20 @@ export async function buildTestbench(
     await fs.mkdir(mapDir, { recursive: true });
     await fs.writeFile(mapPath, JSON.stringify(testbenchMap, null, 2), 'utf8');
   }
+  const audit = opts.verify ? await auditCircuit(s.pid, { compact: true }) : undefined;
+  const framesOk = framesResult ? Boolean(framesResult.verified) : true;
   return {
     snapshotId,
     gridPitchPx: pitch,
     placedControls,
     placedProbes,
+    wiredCount,
+    ...(framesResult ? { frames: framesResult } : {}),
     ...(mapPath ? { mapPath } : {}),
     ...(notes.length ? { notes } : {}),
+    ...(audit ? { audit } : {}),
     testbenchMap,
-    verified: true,
+    verified: framesOk,
   };
 }
 
@@ -2981,6 +3475,7 @@ export async function replaceScatteredInputs(
   snapshotId: string,
   opts: {
     deletes: DeleteItem[];
+    deleteMethod?: DeleteMethod;
     terminals: PlaceTerminalsOptions;
     rescanAfter?: boolean;
     verify?: boolean;
@@ -3007,7 +3502,8 @@ export async function replaceScatteredInputs(
     else checkPoint(t.x, t.y, s.bounds);
   }
   const delRes = await deleteItems(snapshotId, opts.deletes, {
-    settleMs: opts.terminals.settleMs ?? 55,
+    method: opts.deleteMethod ?? 'auto',
+    settleMs: opts.terminals.settleMs ?? 40,
   });
   if (!delRes.verified) {
     return { snapshotId, deleted: delRes.deleted, placed: 0, labeled: 0, verified: false, failure: delRes.failure };
@@ -3030,6 +3526,7 @@ export async function replaceScatteredInputs(
 
 export type PipelineStep = {
   tool:
+    | 'open_project'
     | 'status'
     | 'view'
     | 'setup_sheet'
@@ -3040,11 +3537,17 @@ export type PipelineStep = {
     | 'wire_bus_pins'
     | 'connect_bus'
     | 'block_move'
+    | 'edit_properties_batch'
+    | 'set_properties_at'
+    | 'draw_box'
     | 'build_testbench'
     | 'replace_scattered_inputs'
     | 'audit_circuit'
+    | 'simulation'
     | 'sim_test'
-    | 'save_project';
+    | 'read_logs'
+    | 'save_project'
+    | 'wait';
   args?: Record<string, any>;
 };
 
@@ -3053,8 +3556,8 @@ export async function pipeline(opts: {
   snapshotId?: string;
   steps: PipelineStep[];
 }) {
-  if (!opts.steps.length || opts.steps.length > 12) {
-    throw new Error('Expected 1..12 pipeline steps');
+  if (!opts.steps.length || opts.steps.length > 25) {
+    throw new Error('Expected 1..25 pipeline steps');
   }
   let curPid = opts.pid;
   let curSnapshotId = opts.snapshotId;
@@ -3071,6 +3574,24 @@ export async function pipeline(opts: {
     };
     try {
       switch (step.tool) {
+        case 'open_project':
+          if (typeof a.file !== 'string' || !a.file.trim()) {
+            throw new Error('pipeline open_project requires a string file path');
+          }
+          if (a.closeExisting !== undefined && typeof a.closeExisting !== 'boolean') {
+            throw new Error('pipeline open_project closeExisting must be a boolean');
+          }
+          if (
+            a.autoRecovery !== undefined &&
+            !['yes', 'no', 'prompt'].includes(String(a.autoRecovery))
+          ) {
+            throw new Error('pipeline open_project autoRecovery must be "yes", "no", or "prompt"');
+          }
+          res = await openProteus(a.file, {
+            autoRecovery: a.autoRecovery,
+            closeExisting: a.closeExisting === true,
+          });
+          break;
         case 'status':
           res = await proteusStatus(a.pid);
           break;
@@ -3101,6 +3622,15 @@ export async function pipeline(opts: {
         case 'block_move':
           res = await blockMove(needSnap(), a);
           break;
+        case 'edit_properties_batch':
+          res = await editPropertiesBatch(a);
+          break;
+        case 'set_properties_at':
+          res = await setComponentPropertiesAt(needSnap(), a.x, a.y, a.properties);
+          break;
+        case 'draw_box':
+          res = await drawGraphicsBox(needSnap(), a.boxes, a);
+          break;
         case 'build_testbench':
           res = await buildTestbench(needSnap(), a);
           break;
@@ -3110,8 +3640,21 @@ export async function pipeline(opts: {
         case 'audit_circuit':
           res = await auditCircuit(a.pid, a);
           break;
+        case 'simulation': {
+          const simAction = a.action ?? 'status';
+          if (!['start', 'pause', 'stop', 'status'].includes(String(simAction))) {
+            throw new Error(
+              `pipeline simulation action must be start|pause|stop|status (got "${String(simAction)}")`,
+            );
+          }
+          res = await simulation(simAction, a.pid, false);
+          break;
+        }
         case 'sim_test':
           res = await simTest({ ...a, snapshotId: a.snapshotId ?? curSnapshotId });
+          break;
+        case 'read_logs':
+          res = await logs(a.pid, a.openSimLog !== false);
           break;
         case 'save_project':
           if (typeof a.file !== 'string' || !a.file.trim()) {
@@ -3122,6 +3665,16 @@ export async function pipeline(opts: {
           }
           res = await saveProject(a.file, a.pid, a.allowOriginal === true);
           break;
+        case 'wait': {
+          const rawMs = a.ms === undefined ? 100 : Number(a.ms);
+          if (!Number.isFinite(rawMs)) {
+            throw new Error('pipeline wait ms must be a finite number');
+          }
+          const ms = Math.max(10, Math.min(5000, Math.round(rawMs)));
+          await delay(ms);
+          res = { waitedMs: ms, verified: true };
+          break;
+        }
         default:
           throw new Error(`Unknown pipeline tool "${(step as any).tool}"`);
       }
@@ -3129,7 +3682,12 @@ export async function pipeline(opts: {
       results.push({ step: i, tool: step.tool, ok: false, error: e instanceof Error ? e.message : String(e) });
       return { ok: false, completed: i, total: opts.steps.length, failedAt: i, pid: curPid, snapshotId: curSnapshotId, results };
     }
-    if (res?.pid) curPid = res.pid;
+    if (res?.pid) {
+      if (curPid && res.pid !== curPid && !res?.snapshotId) {
+        curSnapshotId = undefined;
+      }
+      curPid = res.pid;
+    }
     if (res?.snapshotId) curSnapshotId = res.snapshotId;
     const stepOk =
       res?.verified !== false &&

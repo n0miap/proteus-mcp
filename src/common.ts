@@ -95,8 +95,42 @@ export async function run(
     });
   });
 }
+function quoteWinArg(arg: string): string {
+  if (!arg.length) return '""';
+  if (!/[\s"&|<>^]/.test(arg)) return arg;
+  return '"' + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"';
+}
 export async function launch(exe: string, args: string[], cwd = ROOT) {
   await fs.access(exe);
+  // On Windows, launch GUI apps via WMI Win32_Process.Create so they escape any
+  // caller Job Object (e.g. short-lived shell runners) and persist cleanly.
+  if (process.platform === 'win32' && process.env.EDA_MCP_NO_WMI_LAUNCH !== '1') {
+    try {
+      const cmdLine = [quoteWinArg(exe), ...args.map(quoteWinArg)].join(' ');
+      const payload = Buffer.from(
+        JSON.stringify({ cmdLine, cwd }),
+        'utf8',
+      ).toString('base64');
+      const psCmd =
+        `$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}'))|ConvertFrom-Json;` +
+        `$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$p.cmdLine;CurrentDirectory=$p.cwd};` +
+        `@{ret=[int]$r.ReturnValue;pid=[int]$r.ProcessId}|ConvertTo-Json -Compress`;
+      const res = await run(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCmd],
+        10000,
+        cwd,
+      );
+      if (res.code === 0 && !res.timedOut) {
+        const parsed = JSON.parse(res.stdout.replace(/^\uFEFF/, '').trim());
+        if (parsed.ret === 0 && Number.isSafeInteger(parsed.pid) && parsed.pid > 0) {
+          return parsed.pid as number;
+        }
+      }
+    } catch {
+      // Fall back to detached spawn if WMI service is unavailable
+    }
+  }
   return new Promise<number | undefined>((resolve, reject) => {
     const child = spawn(exe, args, {
       cwd,

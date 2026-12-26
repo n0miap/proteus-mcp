@@ -9,14 +9,11 @@ Windows stdio MCP server & concise Antigravity skill for **Proteus 8 Professiona
 ## Tiếng Việt — Tóm tắt nhanh
 
 - **Tập trung Proteus 8.17 tiếng Anh**: Đã đo kiểm thực tế menu (`&Tool/Netlist Compiler`, `&Debug/Run|Pause|Stop VSM Debugging`, `&File/&Save Project`), vùng canvas `LX_APPLN_OwnDC`, `PrintWindow` (`captureMode: "window"` mặc định), và khoảng cách label-input ở scaling **125% DPI**.
-- **Mở rộng ngoài bản gốc**:
-  - `proteus_read_component` / `proteus_set_component_properties`: đọc và sửa thông số mọi linh kiện (`R`/`C`/`L`, nguồn, tần số...) kèm đọc lại kiểm chứng.
-  - `proteus_set_firmware`: nạp trực tiếp `.hex`/`.elf`/`.cof`/`.bin`/`.omf` từ mọi toolchain (PlatformIO, Arduino, AVR, STM32, PIC, 8051) **hoặc** `buildId` từ Keil.
-  - `proteus_audit_circuit`: xuất netlist SDF (hỗ trợ **UTF-8 & GBK**), kiểm tra chân hở, linh kiện cô lập, xung đột nguồn, xuất **BOM** nhóm theo `(type, value)`, và gợi ý chuẩn **E12/E24**.
-  - `proteus_clone_project`: nhân bản an toàn sang `*_ai_exp_<timestamp>.pdsprj` (`COPYFILE_EXCL`, không bao giờ xóa/ghi đè bản gốc).
-  - `proteus_parameter_sweep`: dò thông số tự động (mặc định ≤ 8 mốc, tối đa 15), **bắt buộc chạy trên bản clone** trừ khi bật rõ `allowOriginal: true`, tự khôi phục giá trị gốc và trả đường dẫn ảnh chụp.
-  - `proteus_keys`: thêm `rotate_cw` (`Numpad -`), `rotate_ccw` (`Numpad +`), `mirror_x` (`Ctrl+M`), `zoom_fit` (`F8`).
-  - Giới hạn batch nâng từ `24` → **`40` thao tác/lượt** (giữ nguyên chống auto-retry mù và `snapshotId` 60s dùng 1 lần).
+- **Mở rộng v2.3 (Zero-Stutter Continuous Flow)**:
+  - `proteus_pipeline`: chạy liền mạch **1–25 bước** (`open_project` / `status` -> `view` -> `delete_items` -> `build_testbench` -> `draw_box` -> `audit_circuit` -> `sim_test` -> `read_logs` -> `save_project`) trong **1 lời gọi duy nhất** không khựng giữa chừng, kèm bộ đệm tọa độ thanh công cụ `ToolbarCache` (~6x nhanh hơn) và khởi chạy WMI thoát Windows Job Object.
+  - `proteus_scan_canvas`: quét RAM (~50ms, 0 PNG) nhận diện IC box, đầu chân pin (kể cả chân bubble đảo `inverted: true`), `gridPitchPx` số thực chống trôi hàng, đèn logic 4 màu, `LOGICSTATE=0` xanh đậm / `LOGICSTATE=1` đỏ, và đọc trực tiếp `probeValues`.
+  - `proteus_build_testbench`, `proteus_draw_box`, `proteus_replace_scattered_inputs`, `proteus_wire_bus_pins`, `proteus_connect_bus` (hỗ trợ `waypoints` bẻ góc & tự `{ESC}` chống khóa `ClipCursor`), `proteus_block_move`, `proteus_delete_items` (`double_right_click` & `drag_box`), `proteus_set_properties_at` (hỗ trợ `ComboBox` `Initial State = High` cho `LOGICTOGGLE` active-LOW!).
+  - `proteus_sim_test`, `proteus_truth_table`, `proteus_read_logs(openSimLog=true)` (đọc tab Simulation Log Proteus 8.17), `proteus_audit_circuit` (`focusRefs`, `compact`, `diffFromPrevious`), `proteus_clone_project` (`ai_exp/` / `ai_sandbox/`), `proteus_promote_clone`, `proteus_set_firmware`, `proteus_parameter_sweep`.
 - **Bảo vệ project**: Không xóa `.pdsprj`/`.bak.*`, luôn backup `.bak.*` trước khi lưu đè, mặc định chỉ truy cập `allowedRoots` trong `config.json`.
 - **Keil tùy chọn**: Mã nguồn `keil-mcp` vẫn được giữ nguyên trong `src/keil.ts` — chỉ cần bỏ `disabled: true` trong `mcp-config.example.json` nếu sau này cài Keil.
 
@@ -59,15 +56,16 @@ Copy `skill/SKILL.md` to `~/.gemini/config/skills/proteus-automation/SKILL.md` a
 
 ## Tools Overview
 
-### `proteus-mcp` (24 tools)
+### `proteus-mcp` (42 tools — v2.3)
 
 | Category | Tools |
 | --- | --- |
-| Project & Safety | `proteus_installation_check`, `proteus_open_project`, `proteus_clone_project`, `proteus_save_project` |
-| Capture & UI Control | `proteus_inspect`, `proteus_screenshot` (default `captureMode: "window"`), `proteus_click`, `proteus_batch_actions` (1–40), `proteus_keys`, `proteus_type`, `proteus_control` |
-| Schematic & Wiring | `proteus_pick_devices`, `proteus_layout_rows` (max 40 actions), `proteus_wire_verified`, `proteus_export_netlist`, `proteus_verify_connections` |
-| Component & Optimization | `proteus_open_component`, `proteus_read_component`, `proteus_set_component_properties`, `proteus_audit_circuit`, `proteus_parameter_sweep` |
-| Firmware & Simulation | `proteus_set_firmware` (`firmwareFile` or `buildId`), `proteus_simulation`, `proteus_read_logs` |
+| Project & Safety | `proteus_installation_check`, `proteus_open_project`, `proteus_clone_project`, `proteus_promote_clone`, `proteus_save_project`, `proteus_status`, `proteus_setup_sheet` |
+| Capture & UI Control | `proteus_scan_canvas`, `proteus_view`, `proteus_inspect`, `proteus_screenshot`, `proteus_click`, `proteus_batch_actions`, `proteus_keys`, `proteus_type`, `proteus_control`, `proteus_menu` |
+| High-Speed Macros & Pipeline | `proteus_pipeline` (1–25 steps), `proteus_delete_items`, `proteus_place_terminals`, `proteus_place_components`, `proteus_label_wires`, `proteus_wire_bus_pins`, `proteus_connect_bus`, `proteus_block_move`, `proteus_draw_box`, `proteus_build_testbench`, `proteus_replace_scattered_inputs` |
+| Schematic & Wiring | `proteus_pick_devices`, `proteus_layout_rows`, `proteus_wire_verified`, `proteus_export_netlist`, `proteus_verify_connections` |
+| Component & Optimization | `proteus_open_component`, `proteus_read_component`, `proteus_set_component_properties`, `proteus_edit_properties_batch`, `proteus_set_properties_at`, `proteus_audit_circuit`, `proteus_parameter_sweep` |
+| Firmware & Simulation | `proteus_set_firmware` (`firmwareFile` or `buildId`), `proteus_simulation`, `proteus_sim_test`, `proteus_truth_table`, `proteus_read_logs` |
 
 ### `keil-mcp` (7 tools, optional)
 

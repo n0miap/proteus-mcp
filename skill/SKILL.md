@@ -3,7 +3,7 @@ name: proteus-automation
 description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mcp for schematic capture, component editing, netlist/BOM audit, parameter sweeps, multi-toolchain HEX/ELF firmware loading, and simulation. Use whenever creating, editing, auditing, optimizing, or simulating circuits in Proteus.
 ---
 
-# Proteus Automation Workflow (v2.2 — High-Speed Macros, Adaptive Spacing, Test Bench & Live Observer)
+# Proteus Automation Workflow (v2.3 — Zero-Stutter Continuous Flow, Adaptive Spacing, Active-LOW Toggles & Live Observer)
 
 ## 1. Two-Tier Project Safety & Clean `ai_exp/` Workspace Hygiene (Hard)
 1. **Never delete** `.pdsprj`, `.dsn`, or `.bak.*` files.
@@ -11,42 +11,48 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
    - **Full-Project Clone** (`proteus_clone_project(file, mode="full", openAfter=true)`): defaults to `<projectDir>/ai_exp/<name>_ai_exp_<ts>.pdsprj` so the user's project root stays clean! Save backups go to `ai_exp/backups/`.
    - **Isolated Module Sandbox** (`proteus_clone_project(file, mode="module", openAfter=true)`): defaults to `<projectDir>/ai_sandbox/<name>_ai_sandbox_<ts>.pdsprj`.
    - **Original Projects (Protected)**: Read, audit (`proteus_audit_circuit`), export netlist, and run simulation freely. **NEVER overwrite/save an original project** unless the user explicitly asks to promote verified changes — then use `proteus_promote_clone(cloneFile, targetFile)` (creates timestamped `.bak.*` + SHA-256 verification).
-3. **Smart Multi-Window Reuse & Auto-Recovery**:
-   - `proteus_open_project` reuses an already-open window matching the target file, automatically closes stale AI clone/sandbox windows (never closes user originals unless `closeExisting=true`), and automatically clicks **`Yes`** on Auto-Recovery dialogs (`autoRecovery: "yes"` default).
+3. **Smart Multi-Window Reuse, Detached Launch & Auto-Recovery**:
+   - `proteus_open_project` reuses an already-open window matching the target file, launches via WMI `Win32_Process.Create` (escapes caller Job Objects so Proteus never dies when scripts exit), auto-closes stale AI clone/sandbox windows (never closes user originals unless `closeExisting=true`), and automatically clicks **`Yes`** on Auto-Recovery dialogs (`autoRecovery: "yes"` default).
 
-## 2. High-Speed Macro & Live Observer Workflow (Zero Screenshot Spam)
-1. **Observe in RAM (~50ms, 0 PNGs)**:
-   - Call `proteus_scan_canvas(icBoxes=true, pinTips=true, logicDots=true, probePoints?)` — returns deduplicated IC bounding boxes, **exact red IC pin tip coordinates (`pins.left/right/top/bottom`)**, `gridPitchPx`, wire scans, live logic dots (Red=`HIGH`, Blue=`LOW`, Gray=`Hi-Z`, Yellow=`CONTENTION`), **named `probeValues` (`0`/`1`/`HIZ`/`CONTENTION`) without screenshots**, `clipRect`, and a reusable 5-minute `snapshotId`.
-2. **Use High-Speed v2.2 Macros (1 call instead of 10–20 calls)**:
-   - **`proteus_status`**: 1-shot session orientation (running windows, `pid`, `simState`, status bar message count, `snapshotId`, `icCount`, `gridPitchPx`).
-   - **`proteus_view`**: clean sheet navigation (`fit`, `zoom_in`, `zoom_out`, `center_at`) + rescan. Never touches Overview Window.
-   - **`proteus_setup_sheet`**: resize sheet (`A4..A0` or `User` `width`/`height` e.g. `"24in"`/`"16in"`), click OK, `zoom_fit`, and return fresh `snapshotId` in 1 call.
-   - **`proteus_delete_items`**: batch-delete 1..40 wires/parts by point click or drag-box + `Delete` key in 1 call (with optional `rescanAfter` & `verify`).
-   - **`proteus_place_terminals`**: supports explicit `items` or compact `series` with range expansion (`"BUS0..BUS7"`, `"RAM_D7..0"`), auto-orientation reset, edge guard, and fast in-PS Unicode labeling.
-   - **`proteus_place_components`**: switch to `Component Mode`, auto-pick missing devices, apply orientation (auto-resets in `finally`), place 1..30 instances with edge guard, optionally click `toggleOffsetX/Y`, and return to `Selection Mode`.
-   - **`proteus_wire_bus_pins` & `proteus_connect_bus`**: terminate IC pins straight from `ScanCanvas.pinTips` (including bubble pins `inverted: true`), wire parallel orthogonal buses with mid-wire labels, or tie common `GROUND`/`POWER` rails.
-   - **`proteus_block_move`**: box-select & drag blocks by `deltaGrids` or adaptive label-aware spacing (`computeLabelSpacingGrids`) with Canvas Drift Guard.
-   - **`proteus_edit_properties_batch`**: bulk update properties on 1..20 components sequentially.
-   - **`proteus_build_testbench` & `proteus_replace_scattered_inputs`**: delete scattered inputs (leaving clean `DEFAULT` terminals) and build a Centralized Test Bench Panel (`LOGICTOGGLE` active-HIGH pulses, `LOGICSTATE` latched/active-LOW controls, `LOGICPROBE` output buses) writing `ai_exp/testbench_map.json`.
-   - **`proteus_label_wires`**: fast in-PS Unicode wire labeling (supports `series` range expansion, UniKey-proof, fail-fast).
-   - **`proteus_sim_test` & `proteus_truth_table`**: zero-screenshot automated live simulation runner supporting `testbench_map.json`, idempotent `set`/`writeBus`, `pulse` (toggle vs state), hex/bin `expectBus`, and nearest-IC contention diagnosis!
-   - **`proteus_pipeline`**: execute 1..12 sequential macro/audit/test steps in one MCP round-trip, chaining `pid` and `snapshotId` fail-fast.
-   - **`proteus_audit_circuit(focusRefs, compact, diffFromPrevious)`**: ~90% smaller netlist audits with focused nets and before/after diffs.
-   - **`proteus_menu` & `proteus_control` & `proteus_batch_actions(rescanAfter=true)`**: direct Win32 `WM_COMMAND`, toolbar clicks by name, and optional inline rescan.
-3. **Hard Proteus GUI Trap**: **NEVER single-click the top-left Overview box** — it traps `ClipCursor`. Always navigate with `zoom_in` (`F6`), `zoom_out` (`F7`), `zoom_fit` (`F8`), `center_cursor` (`F5`), or `proteus_menu`.
+## 2. Zero-Stutter Continuous Flow & High-Speed v2.3 Macros
+1. **ZERO-STUTTER FLOW RULE (Always Follow)**:
+   - **NEVER stutter between mechanical steps** by calling 6–10 separate tool turns (`view` -> pause -> `place_components` -> pause -> `place_terminals` -> pause -> `connect_bus` -> pause -> `save`).
+   - Plan the full operation up front and execute it in **ONE continuous `proteus_pipeline` call (up to 25 chained steps)** (`open_project` / `status` -> `view` -> `delete_items` / `replace_scattered_inputs` -> `place_components` / `place_terminals` / `wire_bus_pins` / `connect_bus` / `build_testbench` / `draw_box` -> `audit_circuit` -> `sim_test` -> `read_logs` -> `save_project`).
+   - Only pause to capture/inspect a screenshot when a hard verification check (`audit_circuit` or `sim_test`) reports a defect!
+   - Static left-toolbar buttons (`Selection`, `Component`, `Wire Label`, `Terminals`, `2D Graphics Box/Text`, `Rotate/Mirror`) are cached in RAM (`ToolbarCache`), and placement uses `+5px` preview offset -> target click (zero shared `pickupPoint` drops and zero 500ms double-click guard stutter).
+2. **Observe in RAM (~50ms, 0 PNGs)**:
+   - Call `proteus_scan_canvas(icBoxes=true, pinTips=true, logicDots=true, logicControls?, probePoints?)` — returns deduplicated IC boxes, **exact red IC pin tips (`pins.left/right/top/bottom`, including bubble pins `inverted: true`)**, **floating-point `gridPitchPx`** (zero cumulative row drift), dark-blue `LOGICSTATE=0` + red `LOGICSTATE=1`/`LOGICPROBE` detection, live logic dots (Red=`HIGH`, Blue=`LOW`, Gray=`Hi-Z`, Yellow=`CONTENTION`), named `probeValues`, and a reusable 5-minute `snapshotId`.
+3. **v2.3 High-Speed Macros & Tools**:
+   - **`proteus_pipeline`**: chain 1..25 sequential steps fail-fast in ONE uninterrupted call (`open_project`, `status`, `view`, `setup_sheet`, `delete_items`, `place_terminals`, `place_components`, `label_wires`, `wire_bus_pins`, `connect_bus`, `block_move`, `edit_properties_batch`, `set_properties_at`, `draw_box`, `build_testbench`, `replace_scattered_inputs`, `audit_circuit`, `simulation`, `sim_test`, `read_logs`, `save_project`, `wait`).
+   - **`proteus_status` & `proteus_view`**: instant orientation and clean zoom/pan (`fit`, `zoom_in`, `zoom_out`, `center_at`). **NEVER single-click the top-left Overview box** (traps `ClipCursor`).
+   - **`proteus_delete_items`**:
+     - **Cluster deletion (User's preferred workflow)**: use `kind: "box"` tight drag-selection box + `Delete` key — wipes component + wire stub + terminal + orphan label in one sweep with zero dangling leftovers!
+     - **Single-point deletion**: defaults to `method: "double_right_click"` so Active Components (`LOGICSTATE`/`LOGICTOGGLE`) and wires delete cleanly without accidentally toggling `0↔1`.
+   - **`proteus_place_terminals` & `proteus_place_components`**: click-at-target placement (no shared `pickupPoint`), zoom-proportional `DEFAULT` label offset (`Math.round(gridPitchPx * 0.78)`), range expansion (`"BUS0..BUS7"`, `"RAM_D7..0"`), auto-orientation reset, and Unicode labeling.
+   - **`proteus_wire_bus_pins` & `proteus_connect_bus`**:
+     - **Precision Zoom Guard**: auto-zooms to `gridPitchPx >= 10px` before tight IC pin wiring.
+     - **Golden Rule**: place `DEFAULT` terminals **FIRST**, then wire `pin -> terminal`, always sending `{ESC}` after EVERY wire so rubber-band / `ClipCursor` never locks.
+     - **Manual Bend-Point Routing**: pass `waypoints` in `connectBus(mode="bus")` to click explicit orthogonal corners (`start -> bend1 -> bend2 -> end -> {ESC}`) cleanly around obstacles.
+   - **`proteus_set_properties_at` & `proteus_set_component_properties`**: supports both Win32 `Edit` AND `ComboBox` (`Initial State: "High" | "Low"`), even on unnamed `LOGICTOGGLE`/`LOGICSTATE` parts!
+   - **`proteus_draw_box`**: draw 1..12 clean 2D Graphics Box frames (`Item 4129`) + section titles (`Item 4133`) around Test Bench zones and circuit modules.
+   - **`proteus_build_testbench` & `proteus_replace_scattered_inputs`**: builds a compact, closely-positioned Centralized Test Bench Panel with float-pitch zero-drift rows, **native Active-LOW `LOGICTOGGLE` (`Initial State = High`)**, automatic wire bridges on EVERY input & output row (zero 1-grid gaps!), 2D Graphics Box frames + titles, calibrated `ai_exp/testbench_map.json`, and optional inline netlist verification.
+   - **`proteus_sim_test`, `proteus_truth_table` & `proteus_read_logs(openSimLog=true)`**: zero-screenshot idempotent `set`/`writeBus`/`pulse`/hex `expectBus` + nearest-IC contention diagnosis + Proteus 8.17 Simulation Log MDI tab reader (clicks `(i) N Message(s)` on the Animation bar, reads log lines, and switches back to `Schematic Capture`).
 
-## 3. Schematic Design Best Practices (`LOGICTOGGLE` vs `LOGICSTATE`, Audit & Verification)
-- **`LOGICTOGGLE` vs `LOGICSTATE` Rule (Always Follow)**:
-  - Use **`LOGICTOGGLE`** (momentary pulse — springs back to idle automatically) for **pulse / trigger / clock / reset / write-strobe** inputs (`Manual clock`, `Reset`, momentary `Write` pulse; for Active-LOW strobes like `~WE`, feed `LOGICTOGGLE` through an inverter `74LS04` or configure active-LOW pulse so a single click fires a clean pulse without clicking twice!).
-  - Use **`LOGICSTATE`** (latching level switch — holds `0` or `1` until clicked again) for **level / mode / enable / config** lines that must stay held (`PROG`, `Halt`, `~MI`, `~CO`, `~RO`, `RI`, `ENP/ENT`).
-- **Centralized Test Bench Panel & Adaptive Label-Aware Spacing Rule (Always Follow)**:
-  - **Adaptive spacing (`computeLabelSpacingGrids`)**: strip `~` overbars (`visibleLen = len(label.replace('~',''))`). Leave `max(4, ceil(maxChars*0.85 + 3.5))` grids for IC-to-IC wired buses (`A0..3` -> 6, `BUS0..7` -> 7, `RAM_D0..7` -> 9, `ALU_CARRY_OUT` -> 15); `max(5, ceil((L+R)*0.85 + 4.5))` for facing `DEFAULT` terminals (`BUS0`+`RAM_D0` -> 13); `partWidth + ceil(maxChars*0.85) + 3` for Test Bench columns.
-  - **Active-LOW pulse safety**: `LOGICTOGGLE` idles at `0` and pulses `1` on click — use it **only** for active-HIGH pulses (`Manual clock`, `Reset`). Keep active-LOW strobes (`~WE`, `~MW`, `~RO`, `~MI`, `~CO`) on `LOGICSTATE` initialized to `1` (or feed `LOGICTOGGLE` through `74LS04`).
-  - **Centralized I/O Test Bench Zone**: whenever building or refactoring a multi-module digital schematic (e.g. SAP-1 CPU, RAM, ALU, Control Unit), **group all interactive test inputs (`LOGICSTATE`, `LOGICTOGGLE`) AND outputs (`LOGICPROBE`) into ONE dedicated Test Bench Panel region** (e.g., top-right or top-center above the schematic) connected via labeled `DEFAULT` terminals. Keep the main schematic clean with **only `DEFAULT` terminals on IC pins** — no scattered floating switches/states hidden across the board! This makes both manual debugging and `proteus_sim_test` instant and zero-hunt.
-- Flow **left -> right**: Power -> Input -> Processing -> Output. Keep rails horizontal; prefer `DEFAULT` terminals + Wire Labels (`BUS0..7`, `RAM_D0..7`, `~WE`, `PROG`, `CLK`) over crossing spaghetti wires.
-- Stop simulation (`proteus_simulation(action="stop", returnImage=false)`) before editing parts or loading firmware.
-- Verify wiring with `proteus_audit_circuit` + `proteus_verify_connections`; verify live behavior with `proteus_sim_test` (`yellowContention === 0`) + `proteus_read_logs(openSimLog=true)`.
-- Sweeps: run `proteus_parameter_sweep` on a clone (`<= 8` steps default, hard cap `15`).
+## 3. Verified Proteus 8.17 Hotkeys & User UI/UX Preferences
+- **Verified Hotkeys (`proteus_keys`)**:
+  - `P` (`pick_devices`): Pick Devices dialog | `A` (`pat` / `property_assignment`): Property Assignment Tool (`NET=BUS#` click-assign)
+  - `F5` (`center_cursor`): Center at cursor | `F6` (`zoom_in`) | `F7` (`zoom_out`) | `F8` (`zoom_fit`)
+  - `G` (`toggle_grid`) | `O` (`set_origin`) | `W` (`toggle_war`, Wire Auto-Router) | `R` (`redraw`)
+  - `E` (`find_component`) | `Ctrl+E` (`edit_properties`) | `Ctrl+Z`/`Ctrl+Y` (`undo`/`redo`) | `Ctrl+S` (`save`) | `+`/`-` (`rotate_ccw`/`rotate_cw`) | `Ctrl+M` (`mirror_x`) | `F12` (`run_sim`)
+- **User Schematic Style & Conventions (Always Follow)**:
+  - **Net naming**: `~` overbar prefix for active-LOW signals (`~WE`, `~MW`, `~RO`, `~MI`, `~CO`), individual labeled `DEFAULT` terminals (no blue Buses Mode unless requested).
+  - **`LOGICTOGGLE` vs `LOGICSTATE`**:
+    - **`LOGICTOGGLE`** for momentary pulses (`MAN_CLK`, `RESET`, `~MW`/`~WE`): for **Active-LOW pulses**, set `LOGICTOGGLE` **`Initial State = High`** natively in `Edit Component` (1-click `1→0→1` pulse, no extra `74LS04` inverter needed!).
+    - **`LOGICSTATE`** for latched level/mode/enable lines (`PROG`, `HALT`, `CNT_EN`, `~MI`, `~CO`, `~RO`, `RI`).
+  - **Manual DIP switches & Output Probes**: keep real manual `SWITCH`es next to MUX/RAM (matches physical breadboard DIP switches) and binary `LOGICPROBE` arrays on the Test Bench Panel.
+  - **Test Bench Placement & Framing**: position the Centralized Test Bench Panel **compactly right above the main schematic** (close enough for easy viewing & clicking without wide empty gaps), and **enclose `INPUTS`, `OUTPUTS`, and modules in labeled 2D Graphics Boxes** so every section's purpose is immediately clear.
+  - **Adaptive Label-Aware Spacing (`computeLabelSpacingGrids`)**: strip `~` overbars; leave `max(4, ceil(maxChars*0.85 + 3.5))` grids for wired buses, `max(5, ceil((L+R)*0.85 + 4.5))` for facing `DEFAULT` terminals, and `partWidth + ceil(maxChars*0.85) + 3` for Test Bench columns.
+  - **Verification**: always stop simulation before editing, verify with `proteus_audit_circuit` + `proteus_sim_test` (`yellowContention === 0`) + `proteus_read_logs(openSimLog=true)`.
 
 ## 4. Firmware & Skill Handoff
 - `proteus_set_firmware` accepts **either** `firmwareFile` (`.hex`/`.elf`/`.cof`/`.bin`/`.omf` inside `allowedRoots`) **or** `buildId` (`keil-mcp` receipt). Verify readback path and `clockHz`.
