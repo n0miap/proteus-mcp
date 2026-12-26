@@ -16,9 +16,14 @@ import {
   inspect,
   screenshot,
   scanCanvas,
+  statusBar,
+  readSimLogWindow,
+  captureCanvasAnchor,
+  checkCanvasDrift,
   keys,
   Control,
   Inspection,
+  IcBox,
   batch,
   snapshotTarget,
   checkPoint,
@@ -32,9 +37,20 @@ import {
   BatchAction,
   ProbePoint,
 } from './desktop.js';
-import { expandLayout, validateSignalPlan } from './layout.js';
+import {
+  expandLayout,
+  validateSignalPlan,
+  expandLabels,
+  expandSeries,
+  LabelSeriesSpec,
+  computeLabelSpacingGrids,
+  LabelSpacingMode,
+  parseBusValue,
+  formatBusValue,
+} from './layout.js';
 import { pollState } from './poll.js';
 import { checkArtifact } from './keil.js';
+import type { Netlist, AuditNetlistOptions } from './netlist.js';
 type Menu = { name: string; path: string; command: number; enabled: boolean; checked: boolean };
 const cleanMenuName = (name: string) => (name || '').replace(/&/g, '');
 const menuPatterns = {
@@ -651,7 +667,7 @@ export function isSandboxProject(file: string): boolean {
 }
 export async function saveProject(file: string, pid?: number, allowOriginal = false) {
   file = await allowed(file);
-  if (!isSandboxProject(file) && !allowOriginal) {
+  if (!isSandboxProject(file) && allowOriginal !== true) {
     throw new Error(
       'Refusing to overwrite original project directly; work on a clone/sandbox (*_ai_exp_* or *_ai_sandbox_*) and use proteus_promote_clone, or pass allowOriginal: true after explicit user confirmation',
     );
@@ -755,69 +771,104 @@ export async function proteusMenu(
 export async function logs(pid?: number, openSimLog = false) {
   if (!openSimLog) {
     const s = await inspect(pid);
+    const sb = await statusBar(s.pid).catch(() => null);
     return {
       pid: s.pid,
       source: 'accessible_window_text',
       complete: false,
+      ...(sb ? { statusBar: sb } : {}),
       lines: s.controls.map((c) => c.value || c.name).filter(Boolean),
-      note: 'Pass openSimLog: true to open and read the Proteus Simulation Log dialog directly.',
+      note: 'Pass openSimLog: true to open and read the Proteus Simulation Log dialog/window directly.',
     };
   }
   const initial = await inspect(pid, 'dialogs');
   noDialog(initial);
   const targetPid = initial.pid;
+  const sb = await statusBar(targetPid).catch(() => null);
   const all = await menus(targetPid);
   const simLogMenu = all.find(
     (m) => m.enabled && /Simulation Log|仿真日志/i.test(cleanMenuName(m.path)),
   );
   if (!simLogMenu) {
-    throw new Error('Simulation Log menu item not found or disabled (run simulation first)');
-  }
-  await desktop('menu', { pid: targetPid, command: simLogMenu.command });
-  const opened = await pollState(
-    () => inspect(targetPid, 'dialogs'),
-    (s) => s.controls.some((c) => c.enabled && c.class === '#32770'),
-    1500,
-    60,
-  );
-  if (!opened.matched) {
     return {
       pid: targetPid,
-      source: 'simulation_log_dialog',
+      source: 'status_bar_only',
       complete: false,
+      ...(sb ? { statusBar: sb } : {}),
       lineCount: 0,
       errorCount: 0,
       warningCount: 0,
       errors: [],
       warnings: [],
       lines: [],
-      note: 'Simulation Log dialog did not open within 1500ms',
+      note: 'Simulation Log menu item not found or disabled (run simulation first).',
     };
   }
-  const dlgWin = opened.value.controls.find((c) => c.enabled && c.class === '#32770')!;
-  const full = await inspect(targetPid);
-  const insideDlg = full.controls.filter(
-    (c) =>
-      c.x >= dlgWin.x &&
-      c.y >= dlgWin.y &&
-      c.x + c.width <= dlgWin.x + dlgWin.width + 2 &&
-      c.y + c.height <= dlgWin.y + dlgWin.height + 2 &&
-      c.type !== 'ControlType.Button' &&
-      c.type !== 'ControlType.TitleBar' &&
-      c.type !== 'ControlType.MenuItem',
+  await desktop('menu', { pid: targetPid, command: simLogMenu.command });
+  const opened = await pollState(
+    async () => {
+      const dlg = await inspect(targetPid, 'dialogs');
+      const classic = dlg.controls.find((c) => c.enabled && c.class === '#32770');
+      if (classic) return { mode: 'dialog' as const, dlgWin: classic };
+      const winLog = await readSimLogWindow(targetPid).catch(() => null);
+      if (winLog?.found) return { mode: 'window' as const, winLog };
+      return null;
+    },
+    (res) => Boolean(res),
+    2000,
+    80,
   );
-  const rawLines = insideDlg
-    .map((c) => (c.value || c.name || '').trim())
-    .filter((line) => line.length > 0 && !/^(OK|Cancel|Close|Help|Clear|Save)$/i.test(line));
-  const uniqueLines = [...new Set(rawLines)];
-  await keys('{ESC}', targetPid).catch(() => {});
+  if (!opened.matched || !opened.value) {
+    return {
+      pid: targetPid,
+      source: 'simulation_log_unavailable',
+      complete: false,
+      ...(sb ? { statusBar: sb } : {}),
+      lineCount: 0,
+      errorCount: 0,
+      warningCount: 0,
+      errors: [],
+      warnings: [],
+      lines: [],
+      note: 'Simulation Log dialog/window did not open within 2000ms',
+    };
+  }
+  let dialogTitle = '';
+  let uniqueLines: string[] = [];
+  let source = 'simulation_log_dialog';
+  if (opened.value.mode === 'dialog') {
+    const dlgWin = opened.value.dlgWin;
+    dialogTitle = dlgWin.name;
+    const full = await inspect(targetPid);
+    const insideDlg = full.controls.filter(
+      (c) =>
+        c.x >= dlgWin.x &&
+        c.y >= dlgWin.y &&
+        c.x + c.width <= dlgWin.x + dlgWin.width + 2 &&
+        c.y + c.height <= dlgWin.y + dlgWin.height + 2 &&
+        c.type !== 'ControlType.Button' &&
+        c.type !== 'ControlType.TitleBar' &&
+        c.type !== 'ControlType.MenuItem',
+    );
+    const rawLines = insideDlg
+      .map((c) => (c.value || c.name || '').trim())
+      .filter((line) => line.length > 0 && !/^(OK|Cancel|Close|Help|Clear|Save)$/i.test(line));
+    uniqueLines = [...new Set(rawLines)];
+    await keys('{ESC}', targetPid).catch(() => {});
+  } else {
+    source = 'simulation_log_window';
+    dialogTitle = opened.value.winLog.title ?? 'Simulation Log';
+    uniqueLines = opened.value.winLog.lines ?? [];
+    await keys('{ESC}', targetPid).catch(() => {});
+  }
   const errors = uniqueLines.filter((l) => /\b(error|fatal|failed|contention)\b/i.test(l));
   const warnings = uniqueLines.filter((l) => /\b(warn|warning|floating|unconnected)\b/i.test(l));
   return {
     pid: targetPid,
-    source: 'simulation_log_dialog',
+    source,
     complete: true,
-    dialogTitle: dlgWin.name,
+    dialogTitle,
+    ...(sb ? { statusBar: sb } : {}),
     lineCount: uniqueLines.length,
     errorCount: errors.length,
     warningCount: warnings.length,
@@ -828,10 +879,17 @@ export async function logs(pid?: number, openSimLog = false) {
 }
 export async function labelWires(
   snapshotId: string,
-  items: { x: number; y: number; label: string }[],
+  items?: { x: number; y: number; label: string }[],
   settleMs = 50,
+  series?: LabelSeriesSpec[],
 ) {
-  if (!items.length || items.length > 30) throw new Error('Expected 1..30 wire labels');
+  const merged = [
+    ...(items ?? []),
+    ...(series?.length
+      ? expandSeries(series).map(({ x, y, label }) => ({ x, y, label }))
+      : []),
+  ];
+  if (!merged.length || merged.length > 30) throw new Error('Expected 1..30 wire labels');
   const s = snapshotTarget(snapshotId);
   noDialog(await inspect(s.pid, 'dialogs'));
   await desktop('click_control', {
@@ -842,7 +900,7 @@ export async function labelWires(
   try {
     return await labelPoints(
       snapshotId,
-      items.map((it) => ({ ...it, double: false })),
+      merged.map((it) => ({ ...it, double: false })),
       { dialogPattern: 'Wire Label|Label|标号', settleMs },
     );
   } finally {
@@ -935,7 +993,7 @@ export async function exportNetlist(pid?: number, output?: string) {
     await fs.copyFile(sdfPath, destination);
   }
   void pruneOldArtifacts();
-  return { ...parsed, sdfPath: destination, sha256: hash(data) };
+  return { ...parsed, pid, sdfPath: destination, sha256: hash(data) };
 }
 
 export async function verifyExportedConnections(
@@ -951,10 +1009,23 @@ export async function verifyExportedConnections(
   };
 }
 
-export async function auditCircuit(pid?: number) {
+const lastNetlistByPid = new Map<number, Netlist>();
+
+export async function auditCircuit(
+  pid?: number,
+  opts?: { focusRefs?: string[]; compact?: boolean; diffFromPrevious?: boolean },
+) {
   const netlist = await exportNetlist(pid);
+  const resolvedPid = netlist.pid ?? pid ?? 0;
+  const previous = opts?.diffFromPrevious ? lastNetlistByPid.get(resolvedPid) : undefined;
+  const auditOpts: AuditNetlistOptions | undefined =
+    opts && (opts.focusRefs?.length || opts.compact || opts.diffFromPrevious)
+      ? { focusRefs: opts.focusRefs, compact: opts.compact, previous }
+      : undefined;
+  const result = auditNetlist(netlist, auditOpts);
+  lastNetlistByPid.set(resolvedPid, netlist);
   return {
-    ...auditNetlist(netlist),
+    ...result,
     sdfPath: netlist.sdfPath,
     sha256: netlist.sha256,
   };
@@ -1254,6 +1325,9 @@ const SHEET_RADIO_IDS: Record<SetupSheetOptions['preset'], string> = {
 };
 
 export async function setupSheet(opts: SetupSheetOptions) {
+  if (!(opts.preset in SHEET_RADIO_IDS)) {
+    throw new Error(`Invalid sheet preset "${String(opts.preset)}" (expected A4..A0 or User)`);
+  }
   if (opts.preset === 'User') {
     const dimRe = /^\d+(?:\.\d+)?\s*(?:in|mm|cm|th)?$/i;
     if (!opts.width || !opts.height || !dimRe.test(opts.width) || !dimRe.test(opts.height)) {
@@ -1421,7 +1495,8 @@ export type PlaceTerminalItem = {
 export type PlaceTerminalsOptions = {
   terminalType?: 'DEFAULT' | 'GROUND' | 'POWER' | 'INPUT' | 'OUTPUT' | 'BIDIR' | 'BUS';
   orientation?: Orientation;
-  items: PlaceTerminalItem[];
+  items?: PlaceTerminalItem[];
+  series?: LabelSeriesSpec[];
   pickupPoint?: { x: number; y: number };
   settleMs?: number;
   guardCanvasEdge?: boolean;
@@ -1437,7 +1512,10 @@ function defaultPickupPoint(bounds: Inspection['bounds']) {
 }
 
 export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOptions) {
-  const items = opts.items;
+  const items: PlaceTerminalItem[] = [
+    ...(opts.items ?? []),
+    ...(opts.series?.length ? expandSeries(opts.series) : []),
+  ];
   if (!items.length || items.length > 50) throw new Error('Expected 1..50 terminal items');
   const s = snapshotTarget(snapshotId);
   const terminalType = opts.terminalType ?? 'DEFAULT';
@@ -1717,6 +1795,25 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
   return out;
 }
 
+export type TestbenchControlEntry = {
+  name: string;
+  kind: 'toggle' | 'state';
+  activeLow?: boolean;
+  defaultState?: 0 | 1;
+  x: number;
+  y: number;
+  probeX?: number;
+  probeY?: number;
+};
+
+export type TestbenchMap = {
+  version: '2.2';
+  projectFile?: string;
+  controls: Record<string, TestbenchControlEntry>;
+  probes: ProbePoint[];
+  buses?: Record<string, string[]>; // MSB-first ordered names
+};
+
 export type SimTestStep = {
   name: string;
   actions?: (
@@ -1724,8 +1821,13 @@ export type SimTestStep = {
     | { kind: 'wait'; ms: number }
     | { kind: 'key'; key: ProteusKey }
   )[];
+  set?: Record<string, 0 | 1>;
+  writeBus?: Record<string, string | number>;
+  pulse?: string | string[];
+  pulseMs?: number;
   waitMs?: number;
   expect?: Record<string, 0 | 1 | 'HIGH' | 'LOW' | 'HIZ'>;
+  expectBus?: Record<string, string | number>;
   maxContention?: number;
 };
 
@@ -1734,7 +1836,9 @@ export type SimTestOptions = {
   snapshotId?: string;
   ensureRunning?: boolean;
   stopAfter?: boolean;
-  probes: ProbePoint[];
+  probes?: ProbePoint[];
+  testbenchMapPath?: string;
+  testbenchMap?: TestbenchMap;
   steps: SimTestStep[];
 };
 
@@ -1744,9 +1848,47 @@ export function normalizeExpectedLogic(v: 0 | 1 | 'HIGH' | 'LOW' | 'HIZ'): 0 | 1
   return 'HIZ';
 }
 
+function findNearestIcSuspects(points: { x: number; y: number }[], icBoxes: IcBox[]) {
+  if (!points.length || !icBoxes.length) return [];
+  return points.slice(0, 10).map((pt) => {
+    let best: { icIndex: number; side: string; distancePx: number } | null = null;
+    for (let i = 0; i < icBoxes.length; i++) {
+      const b = icBoxes[i];
+      const clampedX = Math.max(b.x, Math.min(b.x + b.width, pt.x));
+      const clampedY = Math.max(b.y, Math.min(b.y + b.height, pt.y));
+      const dist = Math.round(Math.hypot(pt.x - clampedX, pt.y - clampedY));
+      let side = 'inside';
+      if (pt.x < b.x) side = 'left';
+      else if (pt.x > b.x + b.width) side = 'right';
+      else if (pt.y < b.y) side = 'top';
+      else if (pt.y > b.y + b.height) side = 'bottom';
+      if (!best || dist < best.distancePx) {
+        best = { icIndex: i, side, distancePx: dist };
+      }
+    }
+    return { point: pt, nearestIc: best };
+  });
+}
+
+async function resolveTestbenchMap(opts: Pick<SimTestOptions, 'testbenchMap' | 'testbenchMapPath'>): Promise<TestbenchMap | undefined> {
+  if (opts.testbenchMap) return opts.testbenchMap;
+  if (!opts.testbenchMapPath) return undefined;
+  const safePath = await allowed(opts.testbenchMapPath);
+  const raw = await fs.readFile(safePath, 'utf8');
+  const parsed = JSON.parse(raw) as TestbenchMap;
+  if (!parsed || typeof parsed !== 'object' || !parsed.controls || !Array.isArray(parsed.probes)) {
+    throw new Error(`Invalid testbenchMap JSON at ${safePath}`);
+  }
+  return parsed;
+}
+
 export async function simTest(opts: SimTestOptions) {
-  if (!opts.probes.length || opts.probes.length > 32) throw new Error('Expected 1..32 probes');
-  if (!opts.steps.length || opts.steps.length > 20) throw new Error('Expected 1..20 test steps');
+  const tbMap = await resolveTestbenchMap(opts);
+  const probes: ProbePoint[] = opts.probes?.length ? opts.probes : (tbMap?.probes ?? []);
+  if (!probes.length || probes.length > 32) {
+    throw new Error('Expected 1..32 probes (pass probes or a testbenchMap containing probes)');
+  }
+  if (!opts.steps.length || opts.steps.length > 32) throw new Error('Expected 1..32 test steps');
   let targetPid = opts.pid;
   let activeSnapshotId = opts.snapshotId;
   if (activeSnapshotId) {
@@ -1767,6 +1909,90 @@ export async function simTest(opts: SimTestOptions) {
   }
   const stepResults: any[] = [];
   let currentSnapshotId: string = activeSnapshotId ?? '';
+  let cachedIcBoxes: IcBox[] | undefined;
+  // Pre-validate all step references against testbenchMap before starting/clicking anything
+  for (const step of opts.steps) {
+    if (step.set) {
+      if (!tbMap) throw new Error(`Step "${step.name}" uses set without a testbenchMap`);
+      for (const name of Object.keys(step.set)) {
+        const ctrl = tbMap.controls[name];
+        if (!ctrl) throw new Error(`Unknown control "${name}" in step "${step.name}"`);
+        if (ctrl.kind === 'toggle') {
+          throw new Error(`Control "${name}" is a momentary LOGICTOGGLE; use pulse instead of set`);
+        }
+      }
+    }
+    if (step.writeBus) {
+      if (!tbMap?.buses) throw new Error(`Step "${step.name}" uses writeBus without testbenchMap.buses`);
+      for (const [busName, rawVal] of Object.entries(step.writeBus)) {
+        const ordered = tbMap.buses[busName];
+        if (!ordered?.length) throw new Error(`Unknown bus "${busName}" in step "${step.name}"`);
+        parseBusValue(rawVal, ordered.length);
+        for (const name of ordered) {
+          const ctrl = tbMap.controls[name];
+          if (!ctrl) throw new Error(`Unknown control "${name}" (bus "${busName}") in step "${step.name}"`);
+          if (ctrl.kind === 'toggle') {
+            throw new Error(`Bus "${busName}" control "${name}" is a momentary LOGICTOGGLE; cannot use writeBus`);
+          }
+        }
+      }
+    }
+    if (step.pulse) {
+      if (!tbMap) throw new Error(`Step "${step.name}" uses pulse without a testbenchMap`);
+      const pulses = Array.isArray(step.pulse) ? step.pulse : [step.pulse];
+      for (const pName of pulses) {
+        if (!tbMap.controls[pName]) throw new Error(`Unknown pulse control "${pName}" in step "${step.name}"`);
+      }
+    }
+    if (step.expectBus) {
+      if (!tbMap?.buses) throw new Error(`Step "${step.name}" uses expectBus without testbenchMap.buses`);
+      for (const [busName, expRaw] of Object.entries(step.expectBus)) {
+        const ordered = tbMap.buses[busName];
+        if (!ordered?.length) throw new Error(`Unknown bus "${busName}" in step "${step.name}"`);
+        parseBusValue(expRaw, ordered.length);
+      }
+    }
+  }
+  const applyIdempotentSet = async (desired: Record<string, 0 | 1>) => {
+    const names = Object.keys(desired);
+    if (!names.length) return;
+    if (!tbMap) throw new Error('Step uses set/writeBus without a testbenchMap');
+    const checkPts: ProbePoint[] = [];
+    for (const name of names) {
+      const ctrl = tbMap.controls[name];
+      if (!ctrl) throw new Error(`Unknown control "${name}" in testbenchMap`);
+      checkPts.push({ name, x: ctrl.probeX ?? ctrl.x, y: ctrl.probeY ?? ctrl.y });
+    }
+    const curScan = await scanCanvas({
+      pid: targetPid,
+      icBoxes: false,
+      pinTips: false,
+      logicDots: false,
+      probePoints: checkPts,
+      returnImage: false,
+    });
+    currentSnapshotId = curScan.snapshotId;
+    const clicks: BatchAction[] = [];
+    for (const name of names) {
+      const ctrl = tbMap.controls[name];
+      const targetVal = desired[name];
+      const curVal = curScan.probeValues?.[name];
+      if (curVal !== 0 && curVal !== 1) {
+        throw new Error(
+          `Cannot read binary state for control "${name}" (got ${String(curVal)}) at (${ctrl.probeX ?? ctrl.x},${ctrl.probeY ?? ctrl.y}); refusing blind toggle`,
+        );
+      }
+      if (curVal !== targetVal) {
+        clicks.push({ kind: 'click', x: ctrl.x, y: ctrl.y, button: 'left', double: false });
+      }
+    }
+    if (clicks.length) {
+      const bRes = await batch(currentSnapshotId, clicks, 80, false, { returnImage: false });
+      if (bRes.partial) {
+        throw new Error(bRes.failure || 'Failed while setting idempotent controls');
+      }
+    }
+  };
   try {
     if (!currentSnapshotId) {
       const initScan = await scanCanvas({
@@ -1779,19 +2005,69 @@ export async function simTest(opts: SimTestOptions) {
       currentSnapshotId = initScan.snapshotId;
     }
     for (const step of opts.steps) {
-      if (step.actions?.length) {
-        const mapped: BatchAction[] = step.actions.map((a) =>
-          a.kind === 'key' ? { kind: 'key', keys: PROTEUS_KEY_MAP[a.key] } : a,
-        );
-        const bRes = await batch(currentSnapshotId, mapped, 80, false, { returnImage: false });
-        if (bRes.partial) {
-          stepResults.push({
-            name: step.name,
-            passed: false,
-            error: bRes.failure || 'Step actions partially failed',
-          });
-          break;
+      try {
+        const desiredSet: Record<string, 0 | 1> = { ...(step.set ?? {}) };
+        if (step.writeBus) {
+          if (!tbMap?.buses) throw new Error('Step uses writeBus without testbenchMap.buses');
+          for (const [busName, rawVal] of Object.entries(step.writeBus)) {
+            const ordered = tbMap.buses[busName];
+            if (!ordered?.length) throw new Error(`Unknown bus "${busName}" in testbenchMap.buses`);
+            const bits = parseBusValue(rawVal, ordered.length);
+            for (let i = 0; i < ordered.length; i++) desiredSet[ordered[i]] = bits[i];
+          }
         }
+        if (Object.keys(desiredSet).length) {
+          await applyIdempotentSet(desiredSet);
+        }
+        if (step.pulse) {
+          if (!tbMap) throw new Error('Step uses pulse without a testbenchMap');
+          const pulses = Array.isArray(step.pulse) ? step.pulse : [step.pulse];
+          const pMs = step.pulseMs ?? 120;
+          for (const pName of pulses) {
+            const ctrl = tbMap.controls[pName];
+            if (!ctrl) throw new Error(`Unknown pulse control "${pName}" in testbenchMap`);
+            if (ctrl.kind === 'toggle') {
+              const bRes = await batch(
+                currentSnapshotId,
+                [{ kind: 'click', x: ctrl.x, y: ctrl.y, button: 'left', double: false }],
+                80,
+                false,
+                { returnImage: false },
+              );
+              if (bRes.partial) {
+                throw new Error(bRes.failure || `Toggle pulse "${pName}" failed`);
+              }
+              await delay(pMs);
+            } else {
+              const activeVal: 0 | 1 = ctrl.activeLow ? 0 : 1;
+              const idleVal: 0 | 1 = ctrl.activeLow ? 1 : 0;
+              await applyIdempotentSet({ [pName]: activeVal });
+              await delay(pMs);
+              await applyIdempotentSet({ [pName]: idleVal });
+            }
+          }
+        }
+        if (step.actions?.length) {
+          const mapped: BatchAction[] = step.actions.map((a) =>
+            a.kind === 'key' ? { kind: 'key', keys: PROTEUS_KEY_MAP[a.key] } : a,
+          );
+          const bRes = await batch(currentSnapshotId, mapped, 80, false, { returnImage: false });
+          if (bRes.partial) {
+            stepResults.push({
+              name: step.name,
+              passed: false,
+              error: bRes.failure || 'Step actions partially failed',
+            });
+            break;
+          }
+        }
+      } catch (stepErr) {
+        stepResults.push({
+          name: step.name,
+          passed: false,
+          error: stepErr instanceof Error ? stepErr.message : String(stepErr),
+        });
+        break;
       }
       const waitMs = step.waitMs ?? 150;
       if (waitMs > 0) await delay(waitMs);
@@ -1800,13 +2076,13 @@ export async function simTest(opts: SimTestOptions) {
         icBoxes: false,
         pinTips: false,
         logicDots: true,
-        probePoints: opts.probes,
+        probePoints: probes,
         returnImage: false,
       });
       currentSnapshotId = scan.snapshotId;
       const yellow = scan.logicDots?.yellowContention ?? 0;
       const maxContention = step.maxContention ?? 0;
-      const mismatches: { probe: string; expected: 0 | 1 | 'HIZ'; actual: any }[] = [];
+      const mismatches: any[] = [];
       if (step.expect) {
         for (const [probeName, expRaw] of Object.entries(step.expect)) {
           const expected = normalizeExpectedLogic(expRaw);
@@ -1815,6 +2091,50 @@ export async function simTest(opts: SimTestOptions) {
             mismatches.push({ probe: probeName, expected, actual });
           }
         }
+      }
+      const busReadings: Record<string, any> = {};
+      if (step.expectBus) {
+        if (!tbMap?.buses) throw new Error('Step uses expectBus without testbenchMap.buses');
+        for (const [busName, expRaw] of Object.entries(step.expectBus)) {
+          const ordered = tbMap.buses[busName];
+          if (!ordered?.length) throw new Error(`Unknown bus "${busName}" in testbenchMap.buses`);
+          const expBits = parseBusValue(expRaw, ordered.length);
+          const expHex =
+            '0x' +
+            expBits
+              .reduce<number>((acc, b) => acc * 2 + b, 0)
+              .toString(16)
+              .toUpperCase()
+              .padStart(Math.ceil(ordered.length / 4), '0');
+          const actualFmt = formatBusValue(scan.probeValues ?? {}, ordered);
+          busReadings[busName] = actualFmt;
+          if (!actualFmt.valid || actualFmt.hex !== expHex) {
+            mismatches.push({
+              bus: busName,
+              expectedHex: expHex,
+              expectedBin: expBits.join(''),
+              actualHex: actualFmt.hex,
+              actualBin: actualFmt.bin,
+            });
+          }
+        }
+      }
+      let contentionSuspects: any[] | undefined;
+      if (yellow > maxContention && scan.logicDots?.contentionPoints?.length) {
+        if (!cachedIcBoxes) {
+          const icScan = await scanCanvas({
+            pid: targetPid,
+            icBoxes: true,
+            pinTips: false,
+            logicDots: false,
+            returnImage: false,
+          }).catch(() => null);
+          cachedIcBoxes = icScan?.icBoxes ?? [];
+        }
+        contentionSuspects = findNearestIcSuspects(
+          scan.logicDots.contentionPoints,
+          cachedIcBoxes ?? [],
+        );
       }
       const passed = yellow <= maxContention && mismatches.length === 0;
       stepResults.push({
@@ -1825,7 +2145,9 @@ export async function simTest(opts: SimTestOptions) {
         blueLow: scan.logicDots?.blueLow ?? 0,
         grayHiZ: scan.logicDots?.grayHiZ ?? 0,
         ...(yellow > 0 ? { contentionPoints: scan.logicDots?.contentionPoints ?? [] } : {}),
+        ...(contentionSuspects?.length ? { contentionSuspects } : {}),
         probes: scan.probeValues ?? {},
+        ...(Object.keys(busReadings).length ? { buses: busReadings } : {}),
         ...(mismatches.length ? { mismatches } : {}),
       });
     }
@@ -1844,4 +2166,980 @@ export async function simTest(opts: SimTestOptions) {
     failedSteps: opts.steps.length - passedSteps,
     steps: stepResults,
   };
+}
+
+export async function proteusStatus(pid?: number) {
+  const windows = await listWindows();
+  const sim = await simulation('status', pid, false);
+  const targetPid = sim.pid;
+  const sb = await statusBar(targetPid).catch(() => null);
+  const scan = await scanCanvas({
+    pid: targetPid,
+    icBoxes: true,
+    pinTips: true,
+    logicDots: true,
+    logicControls: false,
+    returnImage: false,
+    slim: true,
+  });
+  return {
+    windows,
+    pid: targetPid,
+    title: scan.title,
+    simState: sim.state,
+    statusBar: sb,
+    snapshotId: scan.snapshotId,
+    bounds: scan.bounds,
+    icCount: Array.isArray(scan.icBoxes) ? scan.icBoxes.length : 0,
+    ...(scan.gridPitchPx !== undefined ? { gridPitchPx: scan.gridPitchPx } : {}),
+    ...(scan.logicDots ? { logicDots: scan.logicDots } : {}),
+  };
+}
+
+export async function proteusView(opts: {
+  pid?: number;
+  action: 'fit' | 'zoom_in' | 'zoom_out' | 'center_at';
+  x?: number;
+  y?: number;
+  steps?: number;
+  rescanAfter?: boolean;
+}) {
+  if (!['fit', 'zoom_in', 'zoom_out', 'center_at'].includes(opts.action)) {
+    throw new Error(`Invalid view action "${String(opts.action)}"`);
+  }
+  const initial = await inspect(opts.pid, 'dialogs');
+  noDialog(initial);
+  const targetPid = initial.pid;
+  if (opts.action === 'fit') {
+    await keys(PROTEUS_KEY_MAP.zoom_fit, targetPid);
+  } else if (opts.action === 'zoom_in' || opts.action === 'zoom_out') {
+    const count = Math.max(1, Math.min(8, opts.steps ?? 1));
+    const keySeq = opts.action === 'zoom_in' ? PROTEUS_KEY_MAP.zoom_in : PROTEUS_KEY_MAP.zoom_out;
+    for (let i = 0; i < count; i++) {
+      await keys(keySeq, targetPid);
+      await delay(60);
+    }
+  } else if (opts.action === 'center_at') {
+    if (opts.x === undefined || opts.y === undefined) {
+      throw new Error('center_at requires x and y');
+    }
+    assertSafeCanvasPoint(opts.x, opts.y, initial.bounds);
+    const scanTmp = await scanCanvas({
+      pid: targetPid,
+      icBoxes: false,
+      pinTips: false,
+      logicDots: false,
+      returnImage: false,
+    });
+    const bRes = await batch(
+      scanTmp.snapshotId,
+      [
+        { kind: 'click', x: opts.x, y: opts.y, button: 'left', double: false },
+        { kind: 'key', keys: PROTEUS_KEY_MAP.center_cursor },
+      ],
+      60,
+      false,
+      { returnImage: false },
+    );
+    if (bRes.partial) {
+      return { pid: targetPid, action: opts.action, verified: false, failure: bRes.failure };
+    }
+  }
+  await delay(120);
+  const out: any = { pid: targetPid, action: opts.action, verified: true };
+  if (opts.rescanAfter !== false) {
+    const scan = await scanCanvas({
+      pid: targetPid,
+      icBoxes: true,
+      pinTips: true,
+      logicDots: false,
+      returnImage: false,
+    });
+    out.snapshotId = scan.snapshotId;
+    out.icBoxes = (scan.icBoxes ?? []).map(({ pins: _pins, ...rest }: IcBox) => rest);
+    if (scan.gridPitchPx !== undefined) out.gridPitchPx = scan.gridPitchPx;
+  }
+  return out;
+}
+
+export async function wireBusPins(
+  snapshotId: string,
+  opts: {
+    icBoxIndex?: number;
+    pins?: { x: number; y: number }[];
+    side?: 'left' | 'right' | 'top' | 'bottom';
+    startPin?: number;
+    count?: number;
+    labels: string[];
+    stubGrids?: number;
+    gridPitchPx?: number;
+    terminalType?: 'DEFAULT' | 'GROUND' | 'POWER' | 'INPUT' | 'OUTPUT' | 'BIDIR' | 'BUS';
+    orientation?: Orientation;
+    settleMs?: number;
+    verify?: boolean;
+  },
+) {
+  const expanded = expandLabels(opts.labels);
+  if (!expanded.length || expanded.length > 50) {
+    throw new Error('wireBusPins requires 1..50 expanded labels');
+  }
+  const s = snapshotTarget(snapshotId);
+  let activeSnap = snapshotId;
+  let pins: { x: number; y: number }[] = opts.pins ?? [];
+  let pitch = opts.gridPitchPx;
+  const side = opts.side ?? 'left';
+  if (!pins.length) {
+    if (opts.icBoxIndex === undefined) {
+      throw new Error('Provide either pins or icBoxIndex');
+    }
+    const scan = await scanCanvas({
+      pid: s.pid,
+      icBoxes: true,
+      pinTips: true,
+      logicDots: false,
+      returnImage: false,
+    });
+    activeSnap = scan.snapshotId;
+    const box = scan.icBoxes?.[opts.icBoxIndex] as IcBox | undefined;
+    if (!box?.pins) throw new Error(`IC box index ${opts.icBoxIndex} not found or has no pinTips`);
+    const sidePins = box.pins[side] ?? [];
+    const start = opts.startPin ?? 0;
+    const count = opts.count ?? expanded.length;
+    pins = sidePins.slice(start, start + count);
+    if (!pitch) pitch = scan.gridPitchPx ?? 12;
+  }
+  if (!pitch) pitch = 12;
+  if (pins.length !== expanded.length) {
+    throw new Error(`Pin count (${pins.length}) does not match expanded label count (${expanded.length})`);
+  }
+  const stubGrids = opts.stubGrids ?? 2;
+  const stubPx = Math.round(stubGrids * pitch);
+  const dx = side === 'left' ? -stubPx : side === 'right' ? stubPx : 0;
+  const dy = side === 'top' ? -stubPx : side === 'bottom' ? stubPx : 0;
+  const tips = pins.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+  for (const p of pins) assertSafeCanvasPoint(p.x, p.y, s.bounds);
+  for (const t of tips) assertSafeCanvasPoint(t.x, t.y, s.bounds);
+  if (stubGrids > 0) {
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    });
+    const chunkSize = 18;
+    for (let start = 0; start < pins.length; start += chunkSize) {
+      const actions: BatchAction[] = [];
+      for (let i = start; i < Math.min(pins.length, start + chunkSize); i++) {
+        actions.push({ kind: 'click', x: pins[i].x, y: pins[i].y, button: 'left', double: false });
+        actions.push({ kind: 'click', x: tips[i].x, y: tips[i].y, button: 'left', double: false });
+      }
+      const bRes = await batch(activeSnap, actions, opts.settleMs ?? 55, false, {
+        returnImage: false,
+      });
+      if (bRes.partial) {
+        return {
+          snapshotId: activeSnap,
+          wired: start + Math.floor((bRes.completed ?? 0) / 2),
+          verified: false,
+          failure: bRes.failure,
+        };
+      }
+    }
+  }
+  const orientation: Orientation =
+    opts.orientation ??
+    (side === 'right'
+      ? 'mirror_x'
+      : side === 'bottom'
+        ? 'rotate_cw'
+        : side === 'top'
+          ? 'rotate_ccw'
+          : 'default');
+  const termRes = await placeTerminals(activeSnap, {
+    terminalType: opts.terminalType ?? 'DEFAULT',
+    orientation,
+    items: tips.map((t, i) => ({ x: t.x, y: t.y, label: expanded[i] })),
+    settleMs: opts.settleMs ?? 55,
+    verify: opts.verify,
+  });
+  return {
+    snapshotId: termRes.snapshotId,
+    side,
+    stubGrids,
+    gridPitchPx: pitch,
+    wired: pins.length,
+    placed: termRes.placed,
+    labeled: termRes.labeled,
+    failedAt: termRes.failedAt,
+    ...(termRes.failure ? { failure: termRes.failure } : {}),
+    verified: termRes.verified,
+    ...(termRes.audit ? { audit: termRes.audit } : {}),
+  };
+}
+
+export async function connectBus(
+  snapshotId: string,
+  opts:
+    | {
+        mode: 'bus';
+        from: { x: number; y: number }[];
+        to: { x: number; y: number }[];
+        bend?: 'horizontal' | 'vertical';
+        labels?: string[];
+        settleMs?: number;
+        verify?: boolean;
+      }
+    | {
+        mode: 'rail';
+        pins: { x: number; y: number }[];
+        railX?: number;
+        railY?: number;
+        terminalType?: 'GROUND' | 'POWER' | 'DEFAULT';
+        terminalAt?: { x: number; y: number };
+        settleMs?: number;
+        verify?: boolean;
+      },
+) {
+  const s = snapshotTarget(snapshotId);
+  if (opts.mode === 'bus') {
+    if (
+      !Array.isArray(opts.from) ||
+      !Array.isArray(opts.to) ||
+      !opts.from.length ||
+      opts.from.length !== opts.to.length ||
+      opts.from.length > 16
+    ) {
+      throw new Error('connectBus(bus) requires matching from/to arrays (1..16 pairs)');
+    }
+    const labels = opts.labels?.length ? expandLabels(opts.labels) : [];
+    if (labels.length && labels.length !== opts.from.length) {
+      throw new Error(`Label count (${labels.length}) must match wire pair count (${opts.from.length})`);
+    }
+    const bend = opts.bend ?? 'horizontal';
+    const labelPts: { x: number; y: number; label: string }[] = [];
+    const wireGroups: BatchAction[][] = [];
+    for (let i = 0; i < opts.from.length; i++) {
+      const a = opts.from[i];
+      const b = opts.to[i];
+      assertSafeCanvasPoint(a.x, a.y, s.bounds);
+      assertSafeCanvasPoint(b.x, b.y, s.bounds);
+      const grp: BatchAction[] = [
+        { kind: 'click', x: a.x, y: a.y, button: 'left', double: false },
+      ];
+      let segEnd = b;
+      if (a.x !== b.x && a.y !== b.y) {
+        const corner = bend === 'horizontal' ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+        grp.push({ kind: 'click', x: corner.x, y: corner.y, button: 'left', double: false });
+        segEnd = corner;
+      }
+      grp.push({ kind: 'click', x: b.x, y: b.y, button: 'left', double: false });
+      wireGroups.push(grp);
+      if (labels.length) {
+        labelPts.push({
+          x: Math.round((a.x + segEnd.x) / 2),
+          y: Math.round((a.y + segEnd.y) / 2),
+          label: labels[i],
+        });
+      }
+    }
+    // Pack whole wires into <=36-action chunks (never split a wire across batches)
+    const chunks: BatchAction[][] = [];
+    let curChunk: BatchAction[] = [];
+    for (const grp of wireGroups) {
+      if (curChunk.length + grp.length > 36) {
+        chunks.push(curChunk);
+        curChunk = [];
+      }
+      curChunk.push(...grp);
+    }
+    if (curChunk.length) chunks.push(curChunk);
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    });
+    let failed = false;
+    let failure: string | undefined;
+    for (const chunk of chunks) {
+      const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 55, false, {
+        returnImage: false,
+      });
+      if (bRes.partial) {
+        failed = true;
+        failure = bRes.failure;
+        break;
+      }
+    }
+    let labelRes: any;
+    if (!failed && labelPts.length) {
+      labelRes = await labelWires(snapshotId, labelPts, opts.settleMs ?? 50);
+      if (labelRes.failedAt !== -1) {
+        failed = true;
+        failure = labelRes.results?.[labelRes.failedAt]?.error ?? 'Bus wire labeling failed';
+      }
+    }
+    return {
+      snapshotId,
+      mode: 'bus',
+      wires: opts.from.length,
+      labeled: labelRes?.labeled ?? 0,
+      verified: !failed,
+      ...(failure ? { failure } : {}),
+      ...(opts.verify && !failed ? { audit: await auditCircuit(s.pid) } : {}),
+    };
+  }
+  if (opts.mode !== 'rail') {
+    throw new Error(`Invalid connectBus mode "${String((opts as any).mode)}" (expected "bus" or "rail")`);
+  }
+  if (!Array.isArray(opts.pins) || !opts.pins.length || opts.pins.length > 24) {
+    throw new Error('connectBus(rail) requires 1..24 pins');
+  }
+  if (opts.railX === undefined && opts.railY === undefined) {
+    throw new Error('connectBus(rail) requires railX or railY');
+  }
+  const railGroups: BatchAction[][] = [];
+  const railPts: { x: number; y: number }[] = [];
+  for (const p of opts.pins) {
+    const rp =
+      opts.railX !== undefined ? { x: opts.railX, y: p.y } : { x: p.x, y: opts.railY! };
+    assertSafeCanvasPoint(p.x, p.y, s.bounds);
+    assertSafeCanvasPoint(rp.x, rp.y, s.bounds);
+    railGroups.push([
+      { kind: 'click', x: p.x, y: p.y, button: 'left', double: false },
+      { kind: 'click', x: rp.x, y: rp.y, button: 'left', double: false },
+    ]);
+    railPts.push(rp);
+  }
+  if (railPts.length >= 2) {
+    const sorted = [...railPts].sort((a, b) => (opts.railX !== undefined ? a.y - b.y : a.x - b.x));
+    const start = sorted[0];
+    const end = sorted[sorted.length - 1];
+    railGroups.push([
+      { kind: 'click', x: start.x, y: start.y, button: 'left', double: false },
+      { kind: 'click', x: end.x, y: end.y, button: 'left', double: false },
+    ]);
+  }
+  if (opts.terminalAt) assertSafeCanvasPoint(opts.terminalAt.x, opts.terminalAt.y, s.bounds);
+  const railChunks: BatchAction[][] = [];
+  let curRailChunk: BatchAction[] = [];
+  for (const grp of railGroups) {
+    if (curRailChunk.length + grp.length > 36) {
+      railChunks.push(curRailChunk);
+      curRailChunk = [];
+    }
+    curRailChunk.push(...grp);
+  }
+  if (curRailChunk.length) railChunks.push(curRailChunk);
+  await desktop('click_control', {
+    pid: s.pid,
+    name: 'Selection Mode',
+    automationId: 'Item 4096',
+  });
+  let failed = false;
+  let failure: string | undefined;
+  for (const chunk of railChunks) {
+    const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 55, false, {
+      returnImage: false,
+    });
+    if (bRes.partial) {
+      failed = true;
+      failure = bRes.failure;
+      break;
+    }
+  }
+  if (!failed && opts.terminalType) {
+    const termPt = opts.terminalAt ?? railPts[railPts.length - 1];
+    const tRes = await placeTerminals(snapshotId, {
+      terminalType: opts.terminalType,
+      orientation: opts.terminalType === 'GROUND' ? 'default' : 'default',
+      items: [{ x: termPt.x, y: termPt.y }],
+      settleMs: opts.settleMs ?? 55,
+    });
+    if (!tRes.verified) {
+      failed = true;
+      failure = tRes.failure;
+    }
+  }
+  return {
+    snapshotId,
+    mode: 'rail',
+    pins: opts.pins.length,
+    verified: !failed,
+    ...(failure ? { failure } : {}),
+    ...(opts.verify && !failed ? { audit: await auditCircuit(s.pid) } : {}),
+  };
+}
+
+export async function blockMove(
+  snapshotId: string,
+  opts: {
+    box: { x: number; y: number; toX: number; toY: number };
+    anchorX?: number;
+    anchorY?: number;
+    deltaGridsX?: number;
+    deltaGridsY?: number;
+    deltaPxX?: number;
+    deltaPxY?: number;
+    spacingLabels?: string[];
+    spacingMode?: LabelSpacingMode;
+    currentGapGrids?: number;
+    otherSideLabels?: string[];
+    gridPitchPx?: number;
+    steps?: number;
+    rescanAfter?: boolean;
+  },
+) {
+  const s = snapshotTarget(snapshotId);
+  checkPoint(opts.box.x, opts.box.y, s.bounds);
+  checkPoint(opts.box.toX, opts.box.toY, s.bounds);
+  const beforeScan = await scanCanvas({
+    pid: s.pid,
+    icBoxes: true,
+    pinTips: true,
+    logicDots: false,
+    returnImage: false,
+  });
+  const selMinX = Math.min(opts.box.x, opts.box.toX);
+  const selMaxX = Math.max(opts.box.x, opts.box.toX);
+  const selMinY = Math.min(opts.box.y, opts.box.toY);
+  const selMaxY = Math.max(opts.box.y, opts.box.toY);
+  const stationaryBoxes = ((beforeScan.icBoxes ?? []) as IcBox[]).filter(
+    (b) => b.x + b.width < selMinX || b.x > selMaxX || b.y + b.height < selMinY || b.y > selMaxY,
+  );
+  const anchorBefore = captureCanvasAnchor(stationaryBoxes);
+  const pitch = opts.gridPitchPx ?? beforeScan.gridPitchPx ?? 12;
+  let dxPx = opts.deltaPxX ?? 0;
+  let dyPx = opts.deltaPxY ?? 0;
+  if (opts.deltaGridsX !== undefined) dxPx = Math.round(opts.deltaGridsX * pitch);
+  if (opts.deltaGridsY !== undefined) dyPx = Math.round(opts.deltaGridsY * pitch);
+  let computedSpacing: any;
+  if (opts.spacingLabels?.length) {
+    computedSpacing = computeLabelSpacingGrids(
+      opts.spacingLabels,
+      opts.spacingMode ?? 'wired_bus',
+      { otherSideLabels: opts.otherSideLabels },
+    );
+    const needGrids = computedSpacing.grids - (opts.currentGapGrids ?? 0);
+    if (needGrids > 0) dxPx = Math.round(needGrids * pitch);
+  }
+  const ax = opts.anchorX ?? Math.round((opts.box.x + opts.box.toX) / 2);
+  const ay = opts.anchorY ?? Math.round((opts.box.y + opts.box.toY) / 2);
+  const toX = ax + dxPx;
+  const toY = ay + dyPx;
+  assertSafeCanvasPoint(ax, ay, s.bounds);
+  assertSafeCanvasPoint(toX, toY, s.bounds);
+  await desktop('click_control', {
+    pid: s.pid,
+    name: 'Selection Mode',
+    automationId: 'Item 4096',
+  });
+  const bRes = await batch(
+    snapshotId,
+    [
+      { kind: 'drag', x: opts.box.x, y: opts.box.y, toX: opts.box.toX, toY: opts.box.toY, button: 'left', steps: opts.steps ?? 6 },
+      { kind: 'wait', ms: 60 },
+      { kind: 'drag', x: ax, y: ay, toX, toY, button: 'left', steps: opts.steps ?? 8 },
+      { kind: 'escape' },
+    ],
+    70,
+    false,
+    { returnImage: false },
+  );
+  const out: any = {
+    snapshotId,
+    deltaPxX: dxPx,
+    deltaPxY: dyPx,
+    gridPitchPx: pitch,
+    ...(computedSpacing ? { computedSpacing } : {}),
+    verified: !bRes.partial,
+    ...(bRes.failure ? { failure: bRes.failure } : {}),
+  };
+  if (opts.rescanAfter !== false && !bRes.partial) {
+    const afterScan = await scanCanvas({
+      pid: s.pid,
+      icBoxes: true,
+      pinTips: false,
+      logicDots: false,
+      returnImage: false,
+    });
+    out.snapshotId = afterScan.snapshotId;
+    out.drift = checkCanvasDrift(anchorBefore, afterScan.icBoxes);
+    out.icBoxes = afterScan.icBoxes;
+  }
+  return out;
+}
+
+export async function editPropertiesBatch(opts: {
+  pid?: number;
+  items: { reference: string; properties: Record<string, string> }[];
+}) {
+  if (!opts.items.length || opts.items.length > 20) {
+    throw new Error('Expected 1..20 component property edits');
+  }
+  const st = await simulation('status', opts.pid, false);
+  if (st.state === 'running') {
+    throw new Error('Stop simulation before editPropertiesBatch');
+  }
+  const targetPid = st.pid;
+  const results: any[] = [];
+  let failedAt = -1;
+  for (let i = 0; i < opts.items.length; i++) {
+    const it = opts.items[i];
+    try {
+      const r = await setComponentProperties(it.reference, it.properties, targetPid);
+      results.push({ ...r, reference: it.reference });
+      if (!r.verified) {
+        failedAt = i;
+        break;
+      }
+    } catch (e) {
+      results.push({ reference: it.reference, verified: false, error: String(e) });
+      failedAt = i;
+      break;
+    }
+  }
+  return {
+    pid: targetPid,
+    total: opts.items.length,
+    updated: results.filter((r) => r.verified).length,
+    failedAt,
+    verified: failedAt === -1,
+    results,
+  };
+}
+
+export async function truthTable(opts: {
+  pid?: number;
+  snapshotId?: string;
+  testbenchMapPath?: string;
+  testbenchMap?: TestbenchMap;
+  probes?: ProbePoint[];
+  vectors: SimTestStep[];
+  ensureRunning?: boolean;
+  stopAfter?: boolean;
+}) {
+  if (!opts.vectors.length || opts.vectors.length > 32) {
+    throw new Error('Expected 1..32 truth table vectors');
+  }
+  const res = await simTest({
+    pid: opts.pid,
+    snapshotId: opts.snapshotId,
+    testbenchMapPath: opts.testbenchMapPath,
+    testbenchMap: opts.testbenchMap,
+    probes: opts.probes,
+    steps: opts.vectors,
+    ensureRunning: opts.ensureRunning,
+    stopAfter: opts.stopAfter,
+  });
+  return {
+    ...res,
+    vectorCount: opts.vectors.length,
+  };
+}
+
+export async function buildTestbench(
+  snapshotId: string,
+  opts: {
+    originX: number;
+    originY: number;
+    gridPitchPx?: number;
+    rowSpacingGrids?: number;
+    pulseInputs?: { name: string; activeLow?: boolean }[];
+    stateInputs?: { name: string; defaultState?: 0 | 1; activeLow?: boolean }[];
+    outputBuses?: { busName: string; labels: string[] }[];
+    projectFile?: string;
+    mapOutputPath?: string;
+    settleMs?: number;
+  },
+) {
+  const s = snapshotTarget(snapshotId);
+  const pulseInputs = opts.pulseInputs ?? [];
+  const stateInputs = opts.stateInputs ?? [];
+  const outputBuses = opts.outputBuses ?? [];
+  const activeHighCount = pulseInputs.filter((p) => !p.activeLow).length;
+  const stateCount = pulseInputs.filter((p) => p.activeLow).length + stateInputs.length;
+  if (activeHighCount > 30) throw new Error(`Too many active-HIGH pulse inputs (${activeHighCount} > 30)`);
+  if (stateCount > 30) throw new Error(`Too many LOGICSTATE inputs (${stateCount} > 30)`);
+  const expandedBuses = outputBuses.map((bus) => {
+    const expanded = expandLabels(bus.labels);
+    if (expanded.length > 30) throw new Error(`Output bus "${bus.busName}" exceeds 30 probes`);
+    return { busName: bus.busName, expanded };
+  });
+  const totalProbes = expandedBuses.reduce((n, b) => n + b.expanded.length, 0);
+  if (totalProbes > 32) throw new Error(`Total output probes (${totalProbes}) exceeds 32 limit`);
+
+  // Validate mapOutputPath up front (including symlink protection) before touching UI
+  let mapPath: string | undefined;
+  let mapDir: string | undefined;
+  if (opts.mapOutputPath || opts.projectFile) {
+    const rawTarget =
+      opts.mapOutputPath ??
+      path.join(
+        path.dirname(opts.projectFile!),
+        isSandboxProject(opts.projectFile!) ? '' : 'ai_exp',
+        'testbench_map.json',
+      );
+    const absTarget = path.resolve(rawTarget);
+    mapDir = await allowedDir(path.dirname(absTarget));
+    const candidate = path.join(mapDir, path.basename(absTarget));
+    try {
+      const st = await fs.lstat(candidate);
+      if (st.isSymbolicLink()) {
+        throw new Error(`Refusing to write testbench map through symlink: ${candidate}`);
+      }
+      mapPath = await allowed(candidate);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      mapPath = candidate;
+    }
+  }
+
+  let pitch: number = opts.gridPitchPx ?? 0;
+  if (!pitch) {
+    const scan = await scanCanvas({
+      pid: s.pid,
+      icBoxes: true,
+      pinTips: true,
+      logicDots: false,
+      returnImage: false,
+    });
+    pitch = scan.gridPitchPx ?? 12;
+  }
+  const rowStep = Math.round((opts.rowSpacingGrids ?? 3) * pitch);
+  const controls: Record<string, TestbenchControlEntry> = {};
+  const probes: ProbePoint[] = [];
+  const buses: Record<string, string[]> = {};
+  const notes: string[] = [];
+  let curX = opts.originX;
+  const termOffset = Math.round(3 * pitch);
+  const activeHighPulses: { name: string; x: number; y: number }[] = [];
+  const stateItems: { name: string; x: number; y: number; defaultState: 0 | 1; activeLow?: boolean }[] = [];
+  let y = opts.originY;
+
+  for (const p of pulseInputs) {
+    if (p.activeLow) {
+      notes.push(`"${p.name}" is active-LOW pulse -> placed as LOGICSTATE (idle=1) instead of LOGICTOGGLE`);
+      stateItems.push({ name: p.name, x: curX, y, defaultState: 1, activeLow: true });
+    } else {
+      activeHighPulses.push({ name: p.name, x: curX, y });
+    }
+    y += rowStep;
+  }
+  for (const st of stateInputs) {
+    const def: 0 | 1 = st.defaultState ?? (st.activeLow ? 1 : 0);
+    stateItems.push({ name: st.name, x: curX, y, defaultState: def, activeLow: st.activeLow });
+    y += rowStep;
+  }
+  // Pre-validate all planned coordinates before placing anything
+  for (const p of activeHighPulses) {
+    assertSafeCanvasPoint(p.x, p.y, s.bounds);
+    assertSafeCanvasPoint(p.x + termOffset, p.y, s.bounds);
+  }
+  for (const st of stateItems) {
+    assertSafeCanvasPoint(st.x, st.y, s.bounds);
+    assertSafeCanvasPoint(st.x + termOffset, st.y, s.bounds);
+  }
+  let planX = curX;
+  if (pulseInputs.length || stateInputs.length) {
+    const allInLabels = [
+      ...pulseInputs.map((p) => p.name),
+      ...stateInputs.map((st) => st.name),
+    ];
+    const colSpace = computeLabelSpacingGrids(allInLabels, 'testbench_col', { partWidthGrids: 6 });
+    planX += Math.round(colSpace.grids * pitch);
+  }
+  const plannedBuses: {
+    busName: string;
+    expanded: string[];
+    rowItems: { label: string; y: number }[];
+    termX: number;
+    probeX: number;
+  }[] = [];
+  for (const b of expandedBuses) {
+    const colSpace = computeLabelSpacingGrids(b.expanded, 'testbench_col', { partWidthGrids: 5 });
+    const termX = planX;
+    const probeX = planX + termOffset;
+    const rowItems = b.expanded.map((label, idx) => ({
+      label,
+      y: opts.originY + idx * rowStep,
+    }));
+    for (const it of rowItems) {
+      assertSafeCanvasPoint(termX, it.y, s.bounds);
+      assertSafeCanvasPoint(probeX, it.y, s.bounds);
+    }
+    plannedBuses.push({ busName: b.busName, expanded: b.expanded, rowItems, termX, probeX });
+    planX += Math.round(colSpace.grids * pitch);
+  }
+
+  let placedControls = 0;
+  let placedProbes = 0;
+  if (activeHighPulses.length) {
+    const r = await placeComponents(snapshotId, {
+      device: 'LOGICTOGGLE',
+      items: activeHighPulses.map((p) => ({ x: p.x, y: p.y })),
+      settleMs: opts.settleMs ?? 55,
+    });
+    if (!r.verified) throw new Error(r.failure || 'Failed placing LOGICTOGGLE pulse inputs');
+    placedControls += r.placed;
+    for (const p of activeHighPulses) {
+      controls[p.name] = {
+        name: p.name,
+        kind: 'toggle',
+        activeLow: false,
+        x: p.x,
+        y: p.y,
+        probeX: p.x,
+        probeY: p.y,
+      };
+    }
+    const t = await placeTerminals(snapshotId, {
+      terminalType: 'DEFAULT',
+      orientation: 'mirror_x',
+      items: activeHighPulses.map((p) => ({ x: p.x + termOffset, y: p.y, label: p.name })),
+      settleMs: opts.settleMs ?? 55,
+    });
+    if (!t.verified) throw new Error(t.failure || 'Failed placing pulse input terminals');
+  }
+
+  if (stateItems.length) {
+    const r = await placeComponents(snapshotId, {
+      device: 'LOGICSTATE',
+      items: stateItems.map((st) => ({
+        x: st.x,
+        y: st.y,
+        ...(st.defaultState === 1 ? { toggleOffsetX: 0, toggleOffsetY: 0 } : {}),
+      })),
+      settleMs: opts.settleMs ?? 55,
+    });
+    if (!r.verified) throw new Error(r.failure || 'Failed placing LOGICSTATE inputs');
+    placedControls += r.placed;
+    for (const st of stateItems) {
+      controls[st.name] = {
+        name: st.name,
+        kind: 'state',
+        activeLow: st.activeLow,
+        defaultState: st.defaultState,
+        x: st.x,
+        y: st.y,
+        probeX: st.x,
+        probeY: st.y,
+      };
+    }
+    const t = await placeTerminals(snapshotId, {
+      terminalType: 'DEFAULT',
+      orientation: 'mirror_x',
+      items: stateItems.map((st) => ({ x: st.x + termOffset, y: st.y, label: st.name })),
+      settleMs: opts.settleMs ?? 55,
+    });
+    if (!t.verified) throw new Error(t.failure || 'Failed placing state input terminals');
+  }
+
+  for (const b of plannedBuses) {
+    buses[b.busName] = b.expanded;
+    const pRes = await placeComponents(snapshotId, {
+      device: 'LOGICPROBE',
+      items: b.rowItems.map((it) => ({ x: b.probeX, y: it.y })),
+      settleMs: opts.settleMs ?? 55,
+    });
+    if (!pRes.verified) throw new Error(pRes.failure || `Failed placing LOGICPROBE for ${b.busName}`);
+    placedProbes += pRes.placed;
+    const tRes = await placeTerminals(snapshotId, {
+      terminalType: 'DEFAULT',
+      orientation: 'default',
+      items: b.rowItems.map((it) => ({ x: b.termX, y: it.y, label: it.label })),
+      settleMs: opts.settleMs ?? 55,
+    });
+    if (!tRes.verified) throw new Error(tRes.failure || `Failed placing output terminals for ${b.busName}`);
+    for (const it of b.rowItems) {
+      probes.push({ name: it.label, x: b.probeX, y: it.y });
+    }
+  }
+
+  const testbenchMap: TestbenchMap = {
+    version: '2.2',
+    ...(opts.projectFile ? { projectFile: opts.projectFile } : {}),
+    controls,
+    probes,
+    buses,
+  };
+  if (mapPath && mapDir) {
+    await fs.mkdir(mapDir, { recursive: true });
+    await fs.writeFile(mapPath, JSON.stringify(testbenchMap, null, 2), 'utf8');
+  }
+  return {
+    snapshotId,
+    gridPitchPx: pitch,
+    placedControls,
+    placedProbes,
+    ...(mapPath ? { mapPath } : {}),
+    ...(notes.length ? { notes } : {}),
+    testbenchMap,
+    verified: true,
+  };
+}
+
+export async function replaceScatteredInputs(
+  snapshotId: string,
+  opts: {
+    deletes: DeleteItem[];
+    terminals: PlaceTerminalsOptions;
+    rescanAfter?: boolean;
+    verify?: boolean;
+  },
+) {
+  const s = snapshotTarget(snapshotId);
+  if (!opts.deletes?.length || opts.deletes.length > 40) {
+    throw new Error('Expected 1..40 delete items');
+  }
+  for (const d of opts.deletes) {
+    checkPoint(d.x, d.y, s.bounds);
+    if (d.kind === 'box') checkPoint(d.toX, d.toY, s.bounds);
+  }
+  const plannedTerms: PlaceTerminalItem[] = [
+    ...(opts.terminals.items ?? []),
+    ...(opts.terminals.series?.length ? expandSeries(opts.terminals.series) : []),
+  ];
+  if (!plannedTerms.length || plannedTerms.length > 50) {
+    throw new Error('Expected 1..50 replacement terminal items');
+  }
+  const guardEdge = opts.terminals.guardCanvasEdge !== false;
+  for (const t of plannedTerms) {
+    if (guardEdge) assertSafeCanvasPoint(t.x, t.y, s.bounds);
+    else checkPoint(t.x, t.y, s.bounds);
+  }
+  const delRes = await deleteItems(snapshotId, opts.deletes, {
+    settleMs: opts.terminals.settleMs ?? 55,
+  });
+  if (!delRes.verified) {
+    return { snapshotId, deleted: delRes.deleted, placed: 0, labeled: 0, verified: false, failure: delRes.failure };
+  }
+  const termRes = await placeTerminals(snapshotId, {
+    ...opts.terminals,
+    rescanAfter: opts.rescanAfter,
+    verify: opts.verify,
+  });
+  return {
+    snapshotId: termRes.snapshotId,
+    deleted: delRes.deleted,
+    placed: termRes.placed,
+    labeled: termRes.labeled,
+    verified: termRes.verified,
+    ...(termRes.failure ? { failure: termRes.failure } : {}),
+    ...(termRes.audit ? { audit: termRes.audit } : {}),
+  };
+}
+
+export type PipelineStep = {
+  tool:
+    | 'status'
+    | 'view'
+    | 'setup_sheet'
+    | 'delete_items'
+    | 'place_terminals'
+    | 'place_components'
+    | 'label_wires'
+    | 'wire_bus_pins'
+    | 'connect_bus'
+    | 'block_move'
+    | 'build_testbench'
+    | 'replace_scattered_inputs'
+    | 'audit_circuit'
+    | 'sim_test'
+    | 'save_project';
+  args?: Record<string, any>;
+};
+
+export async function pipeline(opts: {
+  pid?: number;
+  snapshotId?: string;
+  steps: PipelineStep[];
+}) {
+  if (!opts.steps.length || opts.steps.length > 12) {
+    throw new Error('Expected 1..12 pipeline steps');
+  }
+  let curPid = opts.pid;
+  let curSnapshotId = opts.snapshotId;
+  const results: any[] = [];
+  for (let i = 0; i < opts.steps.length; i++) {
+    const step = opts.steps[i];
+    const a: any = { ...(step.args ?? {}) };
+    if (curPid && !a.pid) a.pid = curPid;
+    let res: any;
+    const needSnap = () => {
+      if (a.snapshotId) return a.snapshotId as string;
+      if (curSnapshotId) return curSnapshotId;
+      throw new Error(`Pipeline step ${i} (${step.tool}) requires a snapshotId`);
+    };
+    try {
+      switch (step.tool) {
+        case 'status':
+          res = await proteusStatus(a.pid);
+          break;
+        case 'view':
+          res = await proteusView(a);
+          break;
+        case 'setup_sheet':
+          res = await setupSheet(a);
+          break;
+        case 'delete_items':
+          res = await deleteItems(needSnap(), a.items, a);
+          break;
+        case 'place_terminals':
+          res = await placeTerminals(needSnap(), a);
+          break;
+        case 'place_components':
+          res = await placeComponents(needSnap(), a);
+          break;
+        case 'label_wires':
+          res = await labelWires(needSnap(), a.items, a.settleMs, a.series);
+          break;
+        case 'wire_bus_pins':
+          res = await wireBusPins(needSnap(), a);
+          break;
+        case 'connect_bus':
+          res = await connectBus(needSnap(), a);
+          break;
+        case 'block_move':
+          res = await blockMove(needSnap(), a);
+          break;
+        case 'build_testbench':
+          res = await buildTestbench(needSnap(), a);
+          break;
+        case 'replace_scattered_inputs':
+          res = await replaceScatteredInputs(needSnap(), a);
+          break;
+        case 'audit_circuit':
+          res = await auditCircuit(a.pid, a);
+          break;
+        case 'sim_test':
+          res = await simTest({ ...a, snapshotId: a.snapshotId ?? curSnapshotId });
+          break;
+        case 'save_project':
+          if (typeof a.file !== 'string' || !a.file.trim()) {
+            throw new Error('pipeline save_project requires a string file path');
+          }
+          if (a.allowOriginal !== undefined && typeof a.allowOriginal !== 'boolean') {
+            throw new Error('pipeline save_project allowOriginal must be a boolean');
+          }
+          res = await saveProject(a.file, a.pid, a.allowOriginal === true);
+          break;
+        default:
+          throw new Error(`Unknown pipeline tool "${(step as any).tool}"`);
+      }
+    } catch (e) {
+      results.push({ step: i, tool: step.tool, ok: false, error: e instanceof Error ? e.message : String(e) });
+      return { ok: false, completed: i, total: opts.steps.length, failedAt: i, pid: curPid, snapshotId: curSnapshotId, results };
+    }
+    if (res?.pid) curPid = res.pid;
+    if (res?.snapshotId) curSnapshotId = res.snapshotId;
+    const stepOk =
+      res?.verified !== false &&
+      res?.passed !== false &&
+      (step.tool !== 'audit_circuit' || a.failOnAuditError === false || res?.ok !== false) &&
+      (res?.failedAt === undefined || res?.failedAt === -1);
+    results.push({ step: i, tool: step.tool, ok: stepOk, result: res });
+    if (!stepOk) {
+      return { ok: false, completed: i, total: opts.steps.length, failedAt: i, pid: curPid, snapshotId: curSnapshotId, results };
+    }
+  }
+  return { ok: true, completed: opts.steps.length, total: opts.steps.length, failedAt: -1, pid: curPid, snapshotId: curSnapshotId, results };
 }

@@ -193,3 +193,46 @@ R4,PS,1
   assert.ok(r3Hint);
   assert.equal(r3Hint.nearestE24, '10k');
 });
+
+test('auditNetlist supports focusRefs, compact mode, and diffFromPrevious', () => {
+  const prev = parseSdf(`*PARTLIST,3
+U7,SRAM,6264
+U9,BUS,74LS245
+R1,RES,10k
+
+*NETLIST,2
+RAM_D0,2
+U7,IO,D0
+U9,IO,B0
+
+N1,1
+R1,PS,1
+`);
+  const curr = parseSdf(`*PARTLIST,4
+U7,SRAM,6264
+U9,BUS,74LS245
+R1,RES,10k
+U10,MUX,74LS257
+
+*NETLIST,2
+RAM_D0,3
+U7,IO,D0
+U9,IO,B0
+U10,IO,1Y
+
+N1,1
+R1,PS,1
+`);
+  const r = auditNetlist(curr, { focusRefs: ['U7', 'U9'], compact: true, previous: prev });
+  assert.equal((r as any).bom, undefined);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.focusedNets, { RAM_D0: ['U7.D0', 'U9.B0', 'U10.1Y'] });
+  assert.deepEqual(r.diff?.addedParts, ['U10']);
+  assert.deepEqual(r.diff?.removedParts, []);
+  assert.deepEqual(r.diff?.changedNets, [
+    { net: 'RAM_D0', addedPins: ['U10.1Y'], removedPins: [] },
+  ]);
+  const ws = auditNetlist(curr, { focusRefs: ['   ', ''] });
+  assert.equal(ws.summary.partCount, 4);
+  assert.equal(ws.isolatedPins.length, 1);
+});

@@ -146,9 +146,19 @@ if (app === 'keil') {
   );
   tool(
     'proteus_audit_circuit',
-    'Export fresh netlist and run circuit health audit: BOM grouped by type/value, isolated pins, unconnected parts, power nets, suspected power shorts, and E12/E24 standard-value hints.',
-    { pid },
-    (a) => proteus.auditCircuit(a.pid),
+    'Export fresh netlist and run circuit health audit: BOM grouped by type/value, isolated pins, unconnected parts, power nets, suspected power shorts, and E12/E24 hints. Supports focusRefs, compact (~90% smaller output), and diffFromPrevious.',
+    {
+      pid,
+      focusRefs: z.array(z.string().min(1).max(32)).max(40).optional(),
+      compact: z.boolean().default(false),
+      diffFromPrevious: z.boolean().default(false),
+    },
+    (a) =>
+      proteus.auditCircuit(a.pid, {
+        focusRefs: a.focusRefs,
+        compact: a.compact,
+        diffFromPrevious: a.diffFromPrevious,
+      }),
     true,
   );
   const cropRect = z.object({
@@ -200,7 +210,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_scan_canvas',
-    'Fast in-memory Live Observer (~50ms, zero PNG bloat): captures PrintWindow in RAM, detects dark-green wires along scanX/scanY, deduplicated IC bounding boxes + exact red pin tips (pinTips) + gridPitchPx, live simulation logic pin dots (Red=HIGH, Blue=LOW, Gray=Hi-Z, Yellow=CONTENTION), named LOGICPROBE/pin states via probePoints (0/1/HIZ/CONTENTION without screenshots), and ClipCursor state. Returns reusable 5-minute snapshotId.',
+    'Fast in-memory Live Observer (~50ms, zero PNG bloat): captures PrintWindow in RAM, detects dark-green wires along scanX/scanY, deduplicated IC bounding boxes + exact red pin tips (including active-LOW bubble pins with inverted:true) + gridPitchPx, live simulation logic dots, optional logicControls (LOGICSTATE/LOGICTOGGLE/LOGICPROBE), and named probePoints. Slim output by default.',
     {
       pid,
       region: cropRect.optional(),
@@ -209,6 +219,8 @@ if (app === 'keil') {
       icBoxes: z.boolean().default(true),
       pinTips: z.boolean().optional(),
       logicDots: z.boolean().default(true),
+      logicControls: z.boolean().default(false),
+      slim: z.boolean().default(true),
       probePoints: z.array(probePointSchema).max(32).optional(),
       captureMode: z.enum(['screen', 'window']).default('window'),
       returnImage: z.boolean().default(false),
@@ -228,9 +240,18 @@ if (app === 'keil') {
     (a) => proteus.proteusMenu(a.pid, a.action, a.query, a.command),
     true,
   );
+  const seriesItemSchema = z.object({
+    startX: z.number().finite(),
+    startY: z.number().finite(),
+    dx: z.number().finite().default(0),
+    dy: z.number().finite().default(0),
+    labels: z.array(z.string().min(1).max(64)).min(1).max(32),
+    labelOffsetX: z.number().int().min(-60).max(60).optional(),
+    labelOffsetY: z.number().int().min(-60).max(60).optional(),
+  });
   tool(
     'proteus_label_wires',
-    'Batch-assign wire/net labels cleanly in one call: switches to Wire Label Mode via UIA, clicks each (x, y) wire, types the label into Edit Wire Label, presses Enter, and returns to Selection Mode. Zero screenshots required.',
+    'Batch-assign wire/net labels cleanly in one call (supports explicit items or compact series with range expansion like "BUS0..BUS7"). Switches to Wire Label Mode, types Unicode labels, and returns to Selection Mode.',
     {
       snapshotId: z.string().uuid(),
       items: z
@@ -242,10 +263,12 @@ if (app === 'keil') {
           }),
         )
         .min(1)
-        .max(30),
+        .max(30)
+        .optional(),
+      series: z.array(seriesItemSchema).min(1).max(10).optional(),
       settleMs: z.number().int().min(0).max(500).default(80),
     },
-    (a) => proteus.labelWires(a.snapshotId, a.items, a.settleMs),
+    (a) => proteus.labelWires(a.snapshotId, a.items, a.settleMs, a.series),
     true,
   );
   tool(
@@ -469,7 +492,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_place_terminals',
-    'High-speed macro: switches to Terminals Mode, selects terminalType, applies orientation (auto-resets to 0° in finally), places 1..50 terminals with canvas-edge auto-pan guard, switches to Selection Mode, and Unicode-labels all named terminals fail-fast in one in-PS pass (UniKey-proof!). Optional rescanAfter & verify.',
+    'High-speed macro: switches to Terminals Mode, selects terminalType, applies orientation (auto-resets in finally), places 1..50 terminals (explicit items or compact series like "RAM_D0..RAM_D7"), and Unicode-labels all named terminals in one in-PS pass.',
     {
       snapshotId: z.string().uuid(),
       terminalType: z
@@ -487,7 +510,9 @@ if (app === 'keil') {
           }),
         )
         .min(1)
-        .max(50),
+        .max(50)
+        .optional(),
+      series: z.array(seriesItemSchema).min(1).max(10).optional(),
       pickupPoint: z
         .object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() })
         .optional(),
@@ -532,49 +557,339 @@ if (app === 'keil') {
     (a) => proteus.placeComponents(a.snapshotId, a),
     true,
   );
+  const simStepSchema = z.object({
+    name: z.string().min(1).max(80),
+    actions: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z.object({
+            kind: z.literal('click'),
+            x: z.number().int().nonnegative(),
+            y: z.number().int().nonnegative(),
+            button: z.enum(['left', 'right']).default('left'),
+            double: z.boolean().default(false),
+          }),
+          z.object({ kind: z.literal('wait'), ms: z.number().int().min(10).max(3000) }),
+          z.object({ kind: z.literal('key'), key: keyEnum }),
+        ]),
+      )
+      .max(30)
+      .optional(),
+    set: z.record(z.string(), z.union([z.literal(0), z.literal(1)])).optional(),
+    writeBus: z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()])).optional(),
+    pulse: z.union([z.string().min(1), z.array(z.string().min(1)).min(1).max(16)]).optional(),
+    pulseMs: z.number().int().min(20).max(3000).optional(),
+    waitMs: z.number().int().min(0).max(5000).default(150),
+    expect: z
+      .record(
+        z.string(),
+        z.union([z.literal(0), z.literal(1), z.enum(['HIGH', 'LOW', 'HIZ'])]),
+      )
+      .optional(),
+    expectBus: z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()])).optional(),
+    maxContention: z.number().int().min(0).max(50).default(0),
+  });
+  const testbenchMapSchema = z.object({
+    version: z.literal('2.2').default('2.2'),
+    projectFile: z.string().optional(),
+    controls: z.record(
+      z.string(),
+      z.object({
+        name: z.string(),
+        kind: z.enum(['toggle', 'state']),
+        activeLow: z.boolean().optional(),
+        defaultState: z.union([z.literal(0), z.literal(1)]).optional(),
+        x: z.number().int().nonnegative(),
+        y: z.number().int().nonnegative(),
+        probeX: z.number().int().nonnegative().optional(),
+        probeY: z.number().int().nonnegative().optional(),
+      }),
+    ),
+    probes: z.array(probePointSchema).max(32),
+    buses: z.record(z.string(), z.array(z.string())).optional(),
+  });
   tool(
     'proteus_sim_test',
-    'Zero-screenshot automated live simulation test runner: ensures simulation is running, executes 1..20 stimulus steps (clicks/waits/keys), reads named LOGICPROBE/pin states (0/1/HIZ/CONTENTION) in RAM via ScanCanvas, asserts yellowContention <= maxContention and expected probe values, and returns structured pass/fail report.',
+    'Zero-screenshot automated live simulation test runner (v2.2): supports testbenchMapPath/testbenchMap, idempotent set/writeBus, pulse (toggle vs state), hex/bin expectBus, contention-to-nearest-IC diagnosis, and legacy raw probes/actions.',
     {
       pid,
       snapshotId: z.string().uuid().optional(),
       ensureRunning: z.boolean().default(true),
       stopAfter: z.boolean().default(false),
-      probes: z.array(probePointSchema).min(1).max(32),
-      steps: z
+      probes: z.array(probePointSchema).min(1).max(32).optional(),
+      testbenchMapPath: file.optional(),
+      testbenchMap: testbenchMapSchema.optional(),
+      steps: z.array(simStepSchema).min(1).max(32),
+    },
+    (a) => proteus.simTest(a),
+    true,
+  );
+  tool(
+    'proteus_status',
+    'One-shot session orientation (~100ms, zero PNG): running Proteus windows, active pid/title, simState, bottom status bar message count, snapshotId, icCount, gridPitchPx, and logicDots summary.',
+    { pid },
+    (a) => proteus.proteusStatus(a.pid),
+    true,
+  );
+  tool(
+    'proteus_view',
+    'Clean sheet navigation macro (fit, zoom_in, zoom_out, center_at) with optional rescanAfter. Never touches the Overview Window.',
+    {
+      pid,
+      action: z.enum(['fit', 'zoom_in', 'zoom_out', 'center_at']),
+      x: z.number().int().nonnegative().optional(),
+      y: z.number().int().nonnegative().optional(),
+      steps: z.number().int().min(1).max(8).optional(),
+      rescanAfter: z.boolean().default(true),
+    },
+    (a) => proteus.proteusView(a),
+    true,
+  );
+  tool(
+    'proteus_wire_bus_pins',
+    'Wire bus pins directly from ScanCanvas pinTips (or explicit pins): draws orthogonal stubs and places/labels DEFAULT (or chosen) terminals with range expansion like "RAM_D0..RAM_D7".',
+    {
+      snapshotId: z.string().uuid(),
+      icBoxIndex: z.number().int().nonnegative().optional(),
+      pins: z
+        .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
+        .min(1)
+        .max(32)
+        .optional(),
+      side: z.enum(['left', 'right', 'top', 'bottom']).default('left'),
+      startPin: z.number().int().nonnegative().optional(),
+      count: z.number().int().positive().max(32).optional(),
+      labels: z.array(z.string().min(1).max(64)).min(1).max(32),
+      stubGrids: z.number().int().min(0).max(12).default(2),
+      gridPitchPx: z.number().int().positive().max(60).optional(),
+      terminalType: z
+        .enum(['DEFAULT', 'GROUND', 'POWER', 'INPUT', 'OUTPUT', 'BIDIR', 'BUS'])
+        .default('DEFAULT'),
+      orientation: orientationEnum.optional(),
+      settleMs: z.number().int().min(20).max(500).default(55),
+      verify: z.boolean().default(false),
+    },
+    (a) => proteus.wireBusPins(a.snapshotId, a),
+    true,
+  );
+  tool(
+    'proteus_connect_bus',
+    'Parallel IC-to-IC orthogonal bus wiring with optional mid-wire labels ("BUS0..BUS7"), or common rail tie (GROUND/POWER).',
+    {
+      snapshotId: z.string().uuid(),
+      mode: z.enum(['bus', 'rail']),
+      from: z
+        .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
+        .max(16)
+        .optional(),
+      to: z
+        .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
+        .max(16)
+        .optional(),
+      bend: z.enum(['horizontal', 'vertical']).default('horizontal'),
+      labels: z.array(z.string().min(1).max(64)).max(16).optional(),
+      pins: z
+        .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
+        .max(24)
+        .optional(),
+      railX: z.number().int().nonnegative().optional(),
+      railY: z.number().int().nonnegative().optional(),
+      terminalType: z.enum(['GROUND', 'POWER', 'DEFAULT']).optional(),
+      terminalAt: z
+        .object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() })
+        .optional(),
+      settleMs: z.number().int().min(20).max(500).default(55),
+      verify: z.boolean().default(false),
+    },
+    (a) => proteus.connectBus(a.snapshotId, a as any),
+    true,
+  );
+  tool(
+    'proteus_block_move',
+    'Box-select a schematic block and drag by deltaGrids/deltaPx or auto-computed label-aware spacing (computeLabelSpacingGrids). Includes Canvas Drift Guard.',
+    {
+      snapshotId: z.string().uuid(),
+      box: z.object({
+        x: z.number().int().nonnegative(),
+        y: z.number().int().nonnegative(),
+        toX: z.number().int().nonnegative(),
+        toY: z.number().int().nonnegative(),
+      }),
+      anchorX: z.number().int().nonnegative().optional(),
+      anchorY: z.number().int().nonnegative().optional(),
+      deltaGridsX: z.number().finite().optional(),
+      deltaGridsY: z.number().finite().optional(),
+      deltaPxX: z.number().int().optional(),
+      deltaPxY: z.number().int().optional(),
+      spacingLabels: z.array(z.string().min(1).max(64)).max(16).optional(),
+      spacingMode: z.enum(['wired_bus', 'facing_terminals', 'testbench_col']).optional(),
+      currentGapGrids: z.number().finite().optional(),
+      otherSideLabels: z.array(z.string().min(1).max(64)).max(16).optional(),
+      gridPitchPx: z.number().int().positive().max(60).optional(),
+      steps: z.number().int().min(2).max(25).optional(),
+      rescanAfter: z.boolean().default(true),
+    },
+    (a) => proteus.blockMove(a.snapshotId, a),
+    true,
+  );
+  tool(
+    'proteus_edit_properties_batch',
+    'Bulk edit properties across 1..20 components sequentially (simulation must be stopped).',
+    {
+      pid,
+      items: z
         .array(
           z.object({
-            name: z.string().min(1).max(80),
-            actions: z
-              .array(
-                z.discriminatedUnion('kind', [
-                  z.object({
-                    kind: z.literal('click'),
-                    x: z.number().int().nonnegative(),
-                    y: z.number().int().nonnegative(),
-                    button: z.enum(['left', 'right']).default('left'),
-                    double: z.boolean().default(false),
-                  }),
-                  z.object({ kind: z.literal('wait'), ms: z.number().int().min(10).max(3000) }),
-                  z.object({ kind: z.literal('key'), key: keyEnum }),
-                ]),
-              )
-              .max(30)
-              .optional(),
-            waitMs: z.number().int().min(0).max(5000).default(150),
-            expect: z
-              .record(
-                z.string(),
-                z.union([z.literal(0), z.literal(1), z.enum(['HIGH', 'LOW', 'HIZ'])]),
-              )
-              .optional(),
-            maxContention: z.number().int().min(0).max(50).default(0),
+            reference: z.string().min(1),
+            properties: z.record(z.string(), z.string()),
           }),
         )
         .min(1)
         .max(20),
     },
-    (a) => proteus.simTest(a),
+    (a) => proteus.editPropertiesBatch(a),
+    true,
+  );
+  tool(
+    'proteus_truth_table',
+    'Run 1..32 named truth-table vectors against a testbenchMap (supports set, writeBus, pulse, expect, expectBus).',
+    {
+      pid,
+      snapshotId: z.string().uuid().optional(),
+      testbenchMapPath: file.optional(),
+      testbenchMap: testbenchMapSchema.optional(),
+      probes: z.array(probePointSchema).min(1).max(32).optional(),
+      vectors: z.array(simStepSchema).min(1).max(32),
+      ensureRunning: z.boolean().default(true),
+      stopAfter: z.boolean().default(false),
+    },
+    (a) => proteus.truthTable(a),
+    true,
+  );
+  tool(
+    'proteus_build_testbench',
+    'Build a Centralized Test Bench Panel (LOGICTOGGLE active-HIGH pulses, LOGICSTATE latched/active-LOW controls, LOGICPROBE output buses spaced adaptively by label length) and write testbench_map.json.',
+    {
+      snapshotId: z.string().uuid(),
+      originX: z.number().int().nonnegative(),
+      originY: z.number().int().nonnegative(),
+      gridPitchPx: z.number().int().positive().max(60).optional(),
+      rowSpacingGrids: z.number().int().min(2).max(8).default(3),
+      pulseInputs: z
+        .array(z.object({ name: z.string().min(1).max(48), activeLow: z.boolean().optional() }))
+        .max(16)
+        .optional(),
+      stateInputs: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(48),
+            defaultState: z.union([z.literal(0), z.literal(1)]).optional(),
+            activeLow: z.boolean().optional(),
+          }),
+        )
+        .max(24)
+        .optional(),
+      outputBuses: z
+        .array(
+          z.object({
+            busName: z.string().min(1).max(32),
+            labels: z.array(z.string().min(1).max(64)).min(1).max(32),
+          }),
+        )
+        .max(8)
+        .optional(),
+      projectFile: file.optional(),
+      mapOutputPath: file.optional(),
+      settleMs: z.number().int().min(20).max(500).default(55),
+    },
+    (a) => proteus.buildTestbench(a.snapshotId, a),
+    true,
+  );
+  tool(
+    'proteus_replace_scattered_inputs',
+    'Delete scattered LOGICSTATE/LOGICTOGGLE inputs and replace their wire endpoints with clean labeled DEFAULT terminals in one macro call.',
+    {
+      snapshotId: z.string().uuid(),
+      deletes: z
+        .array(
+          z.discriminatedUnion('kind', [
+            z.object({
+              kind: z.literal('point'),
+              x: z.number().int().nonnegative(),
+              y: z.number().int().nonnegative(),
+            }),
+            z.object({
+              kind: z.literal('box'),
+              x: z.number().int().nonnegative(),
+              y: z.number().int().nonnegative(),
+              toX: z.number().int().nonnegative(),
+              toY: z.number().int().nonnegative(),
+              steps: z.number().int().min(2).max(25).default(6),
+            }),
+          ]),
+        )
+        .min(1)
+        .max(40),
+      terminals: z.object({
+        terminalType: z
+          .enum(['DEFAULT', 'GROUND', 'POWER', 'INPUT', 'OUTPUT', 'BIDIR', 'BUS'])
+          .default('DEFAULT'),
+        orientation: orientationEnum.default('default'),
+        items: z
+          .array(
+            z.object({
+              x: z.number().int().nonnegative(),
+              y: z.number().int().nonnegative(),
+              label: z.string().min(1).max(64).optional(),
+              labelOffsetX: z.number().int().min(-60).max(60).optional(),
+              labelOffsetY: z.number().int().min(-60).max(60).optional(),
+            }),
+          )
+          .min(1)
+          .max(50)
+          .optional(),
+        series: z.array(seriesItemSchema).min(1).max(10).optional(),
+        settleMs: z.number().int().min(20).max(500).default(55),
+      }),
+      rescanAfter: z.boolean().default(false),
+      verify: z.boolean().default(false),
+    },
+    (a) => proteus.replaceScatteredInputs(a.snapshotId, a),
+    true,
+  );
+  tool(
+    'proteus_pipeline',
+    'Execute 1..12 sequential high-level macro/audit/test steps in one MCP round-trip, chaining pid and snapshotId fail-fast.',
+    {
+      pid,
+      snapshotId: z.string().uuid().optional(),
+      steps: z
+        .array(
+          z.object({
+            tool: z.enum([
+              'status',
+              'view',
+              'setup_sheet',
+              'delete_items',
+              'place_terminals',
+              'place_components',
+              'label_wires',
+              'wire_bus_pins',
+              'connect_bus',
+              'block_move',
+              'build_testbench',
+              'replace_scattered_inputs',
+              'audit_circuit',
+              'sim_test',
+              'save_project',
+            ]),
+            args: z.record(z.string(), z.any()).optional(),
+          }),
+        )
+        .min(1)
+        .max(12),
+    },
+    (a) => proteus.pipeline(a),
     true,
   );
   tool(

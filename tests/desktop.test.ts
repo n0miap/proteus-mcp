@@ -92,16 +92,23 @@ test('native DPI initialization runs before coordinate queries', async () => {
   assert.equal(r.dpiAware, true);
   assert.ok(r.width > 0 && r.height > 0);
 });
-test('ScanCanvas detects deduplicated IC box, pin tips, gridPitchPx, blue/red/yellow dots, probes and ignores >200px gray block', async () => {
+test('ScanCanvas detects deduplicated IC box, pin tips, bubble pins, logicControls, gridPitchPx, blue/red/yellow dots, probes and ignores >200px gray block', async () => {
   const r = await desktop('scan_probe');
   assert.equal(r.icBoxes.length, 1);
   assert.equal(r.icBoxes[0].x, 24);
   assert.equal(r.icBoxes[0].y, 11);
-  assert.equal(r.icBoxes[0].pins.left.length, 2);
+  assert.equal(r.icBoxes[0].pins.left.length, 3);
   assert.equal(r.icBoxes[0].pins.left[0].x, 12);
-  assert.equal(r.icBoxes[0].pins.right.length, 1);
+  assert.equal(r.icBoxes[0].pins.left[2].y, 42);
+  assert.equal(r.icBoxes[0].pins.left[2].inverted, true);
+  assert.equal(r.icBoxes[0].pins.right.length, 2);
   assert.equal(r.icBoxes[0].pins.right[0].x, 66);
-  assert.equal(r.gridPitchPx, 12);
+  assert.equal(r.icBoxes[0].pins.right[1].x, 59);
+  assert.equal(r.icBoxes[0].pins.right[1].y, 32);
+  assert.ok(Array.isArray(r.logicControls) && r.logicControls.length >= 1);
+  assert.equal(r.logicControls[0].state, 'HIGH');
+  assert.equal(r.logicControls[0].value, 1);
+  assert.equal(r.gridPitchPx, 10);
   assert.deepEqual(r.wires.verticalScans['88'], [25]);
   assert.equal(r.logicDots.yellowContention, 1);
   assert.equal(r.logicDots.blueLow, 1);
@@ -114,12 +121,14 @@ test('ScanCanvas detects deduplicated IC box, pin tips, gridPitchPx, blue/red/ye
   assert.equal(r.probes[2].state, 'HIGH');
   assert.equal(r.probes[2].value, 1);
 });
-test('desktop.ps1 uses SendUnicodeText (KEYEVENTF_UNICODE) for text/type/label_points (UniKey-proof)', async () => {
+test('desktop.ps1 uses SendUnicodeText (KEYEVENTF_UNICODE) for text/type/label_points and exposes v2.2 actions', async () => {
   const script = await fs.readFile(path.join(ROOT, 'scripts/desktop.ps1'), 'utf8');
   assert.match(script, /public static void SendUnicodeText/);
   assert.match(script, /'label_points'/);
   assert.match(script, /'list_windows'/);
   assert.match(script, /'close_window'/);
+  assert.match(script, /'status_bar'/);
+  assert.match(script, /'read_sim_log'/);
   assert.doesNotMatch(script, /\$escaped=\(\[string\]\$r\.text/);
   assert.doesNotMatch(script, /\$escaped=\(\[string\]\$step\.text/);
 });

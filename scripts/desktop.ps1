@@ -119,7 +119,7 @@ public class DesktopNative {
  }
  public static System.Collections.Generic.Dictionary<string,object> ScanCanvas(
    System.Drawing.Bitmap bmp,int rx,int ry,int rw,int rh,
-   int[] scanX,int[] scanY,bool findBoxes,bool findDots,bool findPins,int[] probeXY) {
+   int[] scanX,int[] scanY,bool findBoxes,bool findDots,bool findPins,int[] probeXY,bool findLogicControls=false) {
   int x0=Math.Max(0,Math.Min(rx,bmp.Width-1));
   int y0=Math.Max(0,Math.Min(ry,bmp.Height-1));
   int x1=x0+Math.Min(bmp.Width-x0,Math.Max(1,rw));
@@ -264,100 +264,122 @@ public class DesktopNative {
       {"x",bx},{"y",by},{"width",bw},{"height",bh},{"centerX",bx+bw/2},{"centerY",by+bh/2}
      };
      if(findPins) {
-      var leftPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,int>>();
-      var rightPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,int>>();
-      var topPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,int>>();
-      var bottomPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,int>>();
-      // Scan left pins at x = bx - 4
-      if(bx>=5) {
-       int sx=bx-4; bool inRun=false; int runStart=0;
+      var leftPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
+      var rightPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
+      var topPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
+      var bottomPins=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
+      Func<int,int,bool> isDarkRed=(px0,py0)=>{
+       int ii=py0*stride+px0*4;
+       return buf[ii+2]>=110 && buf[ii+2]<=155 && buf[ii+1]<=20 && buf[ii]<=20;
+      };
+      Action<System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>,int,int,bool,bool,bool> addPinIfNew=(list,tx,ty,verticalAxis,inverted,unused)=>{
+       int coord=verticalAxis?ty:tx;
+       foreach(var ep in list){
+        int ec=verticalAxis?(int)ep["y"]:(int)ep["x"];
+        if(Math.Abs(ec-coord)<=3) return;
+       }
+       var pObj=new System.Collections.Generic.Dictionary<string,object>{{"x",tx},{"y",ty}};
+       if(inverted) pObj["inverted"]=true;
+       list.Add(pObj);
+      };
+      // Scan left pins: primary at bx-4 (stem continuity from bx-1), secondary bubble scan at bx-10
+      foreach(var off in new int[]{4,10}) {
+       if(bx<off+1) continue;
+       int sx=bx-off; bool inRun=false; int runStart=0; bool isBub=(off==10);
        for(int py=by+2;py<=by+bh-3;py++) {
-        int pi=py*stride+sx*4;
-        bool isRed=(buf[pi+2]>=110 && buf[pi+2]<=155 && buf[pi+1]<=20 && buf[pi]<=20);
+        bool isRed=isDarkRed(sx,py);
         if(isRed && !inRun){inRun=true;runStart=py;}
         else if(!isRed && inRun){
          inRun=false;
          if(py-runStart<=4) {
           int cy=(runStart+py-1)/2;
-          int tip=bx-1;
-          for(int step=1;step<=45 && bx-step>=0;step++) {
-           int ti=cy*stride+(bx-step)*4;
-           if(buf[ti+2]>=110 && buf[ti+2]<=155 && buf[ti+1]<=20 && buf[ti]<=20) tip=bx-step;
-           else if(step>3) break;
+          if(!isBub && (!isDarkRed(bx-1,cy) || !isDarkRed(bx-2,cy) || !isDarkRed(bx-3,cy))) continue;
+          int tip=bx-off;
+          for(int step=off;step<=45 && bx-step>=0;step++) {
+           if(isDarkRed(bx-step,cy)) tip=bx-step;
+           else if(step>off+3) break;
           }
-          if(bx-tip>=4) leftPins.Add(new System.Collections.Generic.Dictionary<string,int>{{"x",tip},{"y",cy}});
+          int minReach=isBub?(off+2):4;
+          if(bx-tip>=minReach) addPinIfNew(leftPins,tip,cy,true,isBub,false);
          }
         }
        }
       }
-      // Scan right pins at x = bx + bw + 3
-      if(bx+bw+4<bmp.Width) {
-       int sx=bx+bw+3; bool inRun=false; int runStart=0;
+      // Scan right pins: primary at bx+bw+3 (stem continuity from bx+bw), secondary bubble scan at bx+bw+9
+      foreach(var off in new int[]{3,9}) {
+       if(bx+bw+off+1>=bmp.Width) continue;
+       int sx=bx+bw+off; bool inRun=false; int runStart=0; bool isBub=(off==9);
        for(int py=by+2;py<=by+bh-3;py++) {
-        int pi=py*stride+sx*4;
-        bool isRed=(buf[pi+2]>=110 && buf[pi+2]<=155 && buf[pi+1]<=20 && buf[pi]<=20);
+        bool isRed=isDarkRed(sx,py);
         if(isRed && !inRun){inRun=true;runStart=py;}
         else if(!isRed && inRun){
          inRun=false;
          if(py-runStart<=4) {
           int cy=(runStart+py-1)/2;
-          int tip=bx+bw;
-          for(int step=0;step<=45 && bx+bw+step<bmp.Width;step++) {
-           int ti=cy*stride+(bx+bw+step)*4;
-           if(buf[ti+2]>=110 && buf[ti+2]<=155 && buf[ti+1]<=20 && buf[ti]<=20) tip=bx+bw+step;
-           else if(step>3) break;
+          if(!isBub && (!isDarkRed(bx+bw,cy) || !isDarkRed(bx+bw+1,cy) || !isDarkRed(bx+bw+2,cy))) continue;
+          int tip=bx+bw+off;
+          for(int step=off;step<=45 && bx+bw+step<bmp.Width;step++) {
+           if(isDarkRed(bx+bw+step,cy)) tip=bx+bw+step;
+           else if(step>off+3) break;
           }
-          if(tip-(bx+bw)>=4) rightPins.Add(new System.Collections.Generic.Dictionary<string,int>{{"x",tip},{"y",cy}});
+          int minReach=isBub?(off+2):4;
+          if(tip-(bx+bw)>=minReach) addPinIfNew(rightPins,tip,cy,true,isBub,false);
          }
         }
        }
       }
-      // Scan top pins at y = by - 4
-      if(by>=5) {
-       int sy=by-4; bool inRun=false; int runStart=0;
+      // Scan top pins: primary at by-4 (stem continuity from by-1), secondary bubble scan at by-10
+      foreach(var off in new int[]{4,10}) {
+       if(by<off+1) continue;
+       int sy=by-off; bool inRun=false; int runStart=0; bool isBub=(off==10);
        for(int px=bx+2;px<=bx+bw-3;px++) {
-        int pi=sy*stride+px*4;
-        bool isRed=(buf[pi+2]>=110 && buf[pi+2]<=155 && buf[pi+1]<=20 && buf[pi]<=20);
+        bool isRed=isDarkRed(px,sy);
         if(isRed && !inRun){inRun=true;runStart=px;}
         else if(!isRed && inRun){
          inRun=false;
          if(px-runStart<=4) {
           int cx=(runStart+px-1)/2;
-          int tip=by-1;
-          for(int step=1;step<=45 && by-step>=0;step++) {
-           int ti=(by-step)*stride+cx*4;
-           if(buf[ti+2]>=110 && buf[ti+2]<=155 && buf[ti+1]<=20 && buf[ti]<=20) tip=by-step;
-           else if(step>3) break;
+          if(!isBub && (!isDarkRed(cx,by-1) || !isDarkRed(cx,by-2) || !isDarkRed(cx,by-3))) continue;
+          int tip=by-off;
+          for(int step=off;step<=45 && by-step>=0;step++) {
+           if(isDarkRed(cx,by-step)) tip=by-step;
+           else if(step>off+3) break;
           }
-          if(by-tip>=4) topPins.Add(new System.Collections.Generic.Dictionary<string,int>{{"x",cx},{"y",tip}});
+          int minReach=isBub?(off+2):4;
+          if(by-tip>=minReach) addPinIfNew(topPins,cx,tip,false,isBub,false);
          }
         }
        }
       }
-      // Scan bottom pins at y = by + bh + 3
-      if(by+bh+4<bmp.Height) {
-       int sy=by+bh+3; bool inRun=false; int runStart=0;
+      // Scan bottom pins: primary at by+bh+3 (stem continuity from by+bh), secondary bubble scan at by+bh+9
+      foreach(var off in new int[]{3,9}) {
+       if(by+bh+off+1>=bmp.Height) continue;
+       int sy=by+bh+off; bool inRun=false; int runStart=0; bool isBub=(off==9);
        for(int px=bx+2;px<=bx+bw-3;px++) {
-        int pi=sy*stride+px*4;
-        bool isRed=(buf[pi+2]>=110 && buf[pi+2]<=155 && buf[pi+1]<=20 && buf[pi]<=20);
+        bool isRed=isDarkRed(px,sy);
         if(isRed && !inRun){inRun=true;runStart=px;}
         else if(!isRed && inRun){
          inRun=false;
          if(px-runStart<=4) {
           int cx=(runStart+px-1)/2;
-          int tip=by+bh;
-          for(int step=0;step<=45 && by+bh+step<bmp.Height;step++) {
-           int ti=(by+bh+step)*stride+cx*4;
-           if(buf[ti+2]>=110 && buf[ti+2]<=155 && buf[ti+1]<=20 && buf[ti]<=20) tip=by+bh+step;
-           else if(step>3) break;
+          if(!isBub && (!isDarkRed(cx,by+bh) || !isDarkRed(cx,by+bh+1) || !isDarkRed(cx,by+bh+2))) continue;
+          int tip=by+bh+off;
+          for(int step=off;step<=45 && by+bh+step<bmp.Height;step++) {
+           if(isDarkRed(cx,by+bh+step)) tip=by+bh+step;
+           else if(step>off+3) break;
           }
-          if(tip-(by+bh)>=4) bottomPins.Add(new System.Collections.Generic.Dictionary<string,int>{{"x",cx},{"y",tip}});
+          int minReach=isBub?(off+2):4;
+          if(tip-(by+bh)>=minReach) addPinIfNew(bottomPins,cx,tip,false,isBub,false);
          }
         }
        }
       }
-      for(int i=1;i<leftPins.Count;i++){int d=leftPins[i]["y"]-leftPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
-      for(int i=1;i<rightPins.Count;i++){int d=rightPins[i]["y"]-rightPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
+      leftPins.Sort((a,b)=>((int)a["y"]).CompareTo((int)b["y"]));
+      rightPins.Sort((a,b)=>((int)a["y"]).CompareTo((int)b["y"]));
+      topPins.Sort((a,b)=>((int)a["x"]).CompareTo((int)b["x"]));
+      bottomPins.Sort((a,b)=>((int)a["x"]).CompareTo((int)b["x"]));
+      for(int i=1;i<leftPins.Count;i++){int d=(int)leftPins[i]["y"]-(int)leftPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
+      for(int i=1;i<rightPins.Count;i++){int d=(int)rightPins[i]["y"]-(int)rightPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
       boxObj["pins"]=new System.Collections.Generic.Dictionary<string,object>{
        {"left",leftPins},{"right",rightPins},{"top",topPins},{"bottom",bottomPins}
       };
@@ -402,6 +424,73 @@ public class DesktopNative {
      });
     }
     result["probes"]=probes;
+   }
+   // 5. Optional LOGICSTATE / LOGICTOGGLE / LOGICPROBE body detector
+   if(findLogicControls) {
+    int rw2=x1-x0, rh2=y1-y0;
+    var ctag=new byte[rw2*rh2]; // 1=red,2=blue,3=yellow,4=gray
+    for(int y=y0;y<y1;y++) {
+     int rowOff=y*stride, tRow=(y-y0)*rw2;
+     for(int x=x0;x<x1;x++) {
+      int idx=rowOff+x*4;
+      byte b=buf[idx], g=buf[idx+1], r=buf[idx+2];
+      if(r>=200 && g>=200 && b<=60) ctag[tRow+(x-x0)]=3;
+      else if(r>=190 && g<=55 && b<=55) ctag[tRow+(x-x0)]=1;
+      else if(b>=145 && r<=55 && g<=55) ctag[tRow+(x-x0)]=2;
+      else if(r>=115 && r<=145 && Math.Abs(r-g)<=5 && Math.Abs(g-b)<=5) ctag[tRow+(x-x0)]=4;
+     }
+    }
+    var cv=new bool[rw2*rh2];
+    var cq=new System.Collections.Generic.Queue<int>();
+    var logicControls=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
+    Func<int,int,bool> isBorderRed=(bx0,by0)=>{
+     if(bx0<0||by0<0||bx0>=bmp.Width||by0>=bmp.Height) return false;
+     int bi=by0*stride+bx0*4;
+     return buf[bi+2]>=100 && buf[bi+2]<=165 && buf[bi+1]<=30 && buf[bi]<=30;
+    };
+    for(int py=0;py<rh2;py++) {
+     for(int px=0;px<rw2;px++) {
+      int p=py*rw2+px;
+      byte t=ctag[p];
+      if(t==0||cv[p]) continue;
+      int minX=px,maxX=px,minY=py,maxY=py,cnt=0;
+      cv[p]=true; cq.Enqueue(p);
+      while(cq.Count>0) {
+       int cur=cq.Dequeue(); cnt++;
+       int cx=cur%rw2, cy=cur/rw2;
+       if(cx<minX)minX=cx; if(cx>maxX)maxX=cx; if(cy<minY)minY=cy; if(cy>maxY)maxY=cy;
+       if(cx>0 && !cv[cur-1] && ctag[cur-1]==t){cv[cur-1]=true;cq.Enqueue(cur-1);}
+       if(cx+1<rw2 && !cv[cur+1] && ctag[cur+1]==t){cv[cur+1]=true;cq.Enqueue(cur+1);}
+       if(cy>0 && !cv[cur-rw2] && ctag[cur-rw2]==t){cv[cur-rw2]=true;cq.Enqueue(cur-rw2);}
+       if(cy+1<rh2 && !cv[cur+rw2] && ctag[cur+rw2]==t){cv[cur+rw2]=true;cq.Enqueue(cur+rw2);}
+      }
+      int bw=maxX-minX+1, bh=maxY-minY+1;
+      if(bw<8 || bw>28 || bh<8 || bh>24 || cnt<55) continue;
+      double density=(double)cnt/(bw*bh);
+      if(density<0.35) continue;
+      int ax=x0+minX, ay=y0+minY, ax2=x0+maxX, ay2=y0+maxY;
+      int midX=(ax+ax2)/2, midY=(ay+ay2)/2;
+      int borderSides=0;
+      if(isBorderRed(ax-1,midY)||isBorderRed(ax-2,midY)) borderSides++;
+      if(isBorderRed(ax2+1,midY)||isBorderRed(ax2+2,midY)) borderSides++;
+      if(isBorderRed(midX,ay-1)||isBorderRed(midX,ay-2)) borderSides++;
+      if(isBorderRed(midX,ay2+1)||isBorderRed(midX,ay2+2)) borderSides++;
+      if(borderSides<2) continue;
+      string st=t==1?"HIGH":t==2?"LOW":t==3?"CONTENTION":"HIZ";
+      object vl=t==1?(object)1:t==2?(object)0:null;
+      string kind=Math.Abs(bw-bh)<=3?"probe":"state_or_toggle";
+      logicControls.Add(new System.Collections.Generic.Dictionary<string,object>{
+       {"kind",kind},{"x",ax},{"y",ay},{"width",bw},{"height",bh},
+       {"centerX",midX},{"centerY",midY},{"state",st},{"value",vl}
+      });
+     }
+    }
+    logicControls.Sort((a,b)=>{
+     int dy=((int)a["y"]).CompareTo((int)b["y"]);
+     return dy!=0?dy:((int)a["x"]).CompareTo((int)b["x"]);
+    });
+    if(logicControls.Count>80) logicControls.RemoveRange(80,logicControls.Count-80);
+    result["logicControls"]=logicControls;
    }
   } finally {bmp.UnlockBits(data);}
   return result;
@@ -463,11 +552,22 @@ if($r.action -eq 'scan_probe'){
   $penRed=[Drawing.Pen]::new([Drawing.Color]::FromArgb(128,0,0),1)
   $g.DrawRectangle($penRed,24,11,30,40)
   $g.DrawRectangle($penRed,25,12,28,38)
-  # Left pins at y=20, 32 (extending left to x=12) and right pin at y=20 (extending right to x=66)
+  # Left pins at y=20, 32 (extending left to x=12), short 5px normal pin at y=32 on right (x=54..59), and right pin at y=20 (extending right to x=66)
   $g.DrawLine($penRed,12,20,24,20)
   $g.DrawLine($penRed,12,32,24,32)
   $g.DrawLine($penRed,54,20,66,20)
+  $g.DrawLine($penRed,54,32,59,32)
+  # Active-LOW bubble pin on left edge at y=42 (hollow bubble at x=18..23, pin stem x=8..17)
+  $g.DrawEllipse($penRed,18,40,5,5)
+  $g.DrawLine($penRed,8,42,17,42)
   $penRed.Dispose()
+  # Mock 14x14 LOGICPROBE/LOGICSTATE red-filled box with dark-red border at (100,70)
+  $brHiBox=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(240,0,0))
+  $g.FillRectangle($brHiBox,110,70,14,14)
+  $brHiBox.Dispose()
+  $penBorder=[Drawing.Pen]::new([Drawing.Color]::FromArgb(128,0,0),1)
+  $g.DrawRectangle($penBorder,109,69,15,15)
+  $penBorder.Dispose()
   # Dark-green wire at y=25 from x=70..110
   $penWire=[Drawing.Pen]::new([Drawing.Color]::FromArgb(0,64,0),1)
   $g.DrawLine($penWire,70,25,110,25)
@@ -486,7 +586,7 @@ if($r.action -eq 'scan_probe'){
   $brHi=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(240,0,0))
   $g.FillRectangle($brHi,108,21,5,5)
   $brHi.Dispose()
-  $scan=[DesktopNative]::ScanCanvas($bmp,0,0,140,120,[int[]]@(88),$null,$true,$true,$true,[int[]]@(80,23,95,23,110,23))
+  $scan=[DesktopNative]::ScanCanvas($bmp,0,0,140,120,[int[]]@(88),$null,$true,$true,$true,[int[]]@(80,23,95,23,110,23),$true)
   $scan | ConvertTo-Json -Depth 8 -Compress
  } finally {$g.Dispose();$bmp.Dispose()}
  return
@@ -720,8 +820,9 @@ try {
     $findBoxes=($r.icBoxes -ne $false)
     $findDots=($r.logicDots -ne $false)
     $findPins=if($null -ne $r.pinTips){[bool]$r.pinTips}else{$findBoxes}
+    $findLogic=($r.logicControls -eq $true)
     [int[]]$probeXY=if($null -ne $r.probeXY){@($r.probeXY | ForEach-Object {[int]$_})}else{$null}
-    $scan=[DesktopNative]::ScanCanvas($bmp,$rx,$ry,$rw,$rh,$sx,$sy,$findBoxes,$findDots,$findPins,$probeXY)
+    $scan=[DesktopNative]::ScanCanvas($bmp,$rx,$ry,$rw,$rh,$sx,$sy,$findBoxes,$findDots,$findPins,$probeXY,$findLogic)
     if($r.output){
      $cropped=[DesktopNative]::CropBitmap($bmp,$rx,$ry,$rw,$rh)
      try{$cropped.Save($r.output,[Drawing.Imaging.ImageFormat]::Png)}finally{$cropped.Dispose()}
@@ -740,6 +841,7 @@ try {
    }
    if($scan.ContainsKey('gridPitchPx')){$out.gridPitchPx=$scan['gridPitchPx']}
    if($scan.ContainsKey('probes')){$out.probes=$scan['probes']}
+   if($scan.ContainsKey('logicControls')){$out.logicControls=$scan['logicControls']}
    if($r.output){$out.path=$r.output}
    $out | ConvertTo-Json -Depth 8 -Compress
   }
@@ -833,6 +935,99 @@ try {
   }
   'focus' {
    @{focused=$true;pid=$proc.Id;title=$winTitle} | ConvertTo-Json -Compress
+  }
+  'status_bar' {
+   $sbTexts=[Collections.Generic.List[string]]::new()
+   $bottomY=$rect.Bottom-48
+   $sbCond=[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::StatusBar),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Text),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Pane),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button)
+   ))
+   $sbEls=$root.FindAll([Windows.Automation.TreeScope]::Descendants,$sbCond)
+   foreach($el in $sbEls){
+    try {
+     $br=$el.Current.BoundingRectangle
+     if($br.IsEmpty -or $br.Y -lt $bottomY){continue}
+     $nm=[string]$el.Current.Name
+     if(![string]::IsNullOrWhiteSpace($nm) -and !$sbTexts.Contains($nm.Trim())){$sbTexts.Add($nm.Trim())}
+     $vp=$null
+     if($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){
+      $vv=[string]$vp.Current.Value
+      if(![string]::IsNullOrWhiteSpace($vv) -and !$sbTexts.Contains($vv.Trim())){$sbTexts.Add($vv.Trim())}
+     }
+    } catch {}
+   }
+   $msgCount=$null
+   $sheetName=$null
+   foreach($t in $sbTexts){
+    if($t -match 'No\s+Messages'){$msgCount=0}
+    elseif($t -match '(\d+)\s+Message'){$msgCount=[int]$Matches[1]}
+    if($t -match '^(ROOT\s*-\s*.+)$'){$sheetName=$Matches[1]}
+   }
+   @{pid=$proc.Id;title=$winTitle;statusTexts=@($sbTexts);messageCount=$msgCount;sheetName=$sheetName} | ConvertTo-Json -Depth 4 -Compress
+  }
+  'read_sim_log' {
+   $pat='Simulation Log|仿真日志|VSM Simulation Log|Messages'
+   $foundTitle=$null
+   $lines=[Collections.Generic.List[string]]::new()
+   $seen=[Collections.Generic.HashSet[string]]::new()
+   $winTargets=[Collections.Generic.List[object]]::new()
+   $bottomCutoff=$rect.Bottom-48
+   foreach($w in $top){
+    try {
+     $wn=[string]$w.Current.Name
+     $wh=[IntPtr]$w.Current.NativeWindowHandle
+     $wbr=$w.Current.BoundingRectangle
+     if($wh -ne $h -and $wn -match $pat -and $wn -notmatch '^(No|\d+)\s+Messages?$' -and !$wbr.IsEmpty -and $wbr.Height -ge 60){$winTargets.Add($w)}
+    } catch {}
+   }
+   if($winTargets.Count -eq 0){
+    $paneCond=[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Window),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Pane)
+    ))
+    $subWins=$root.FindAll([Windows.Automation.TreeScope]::Descendants,$paneCond)
+    foreach($sw in $subWins){
+     try {
+      $sn=[string]$sw.Current.Name
+      $sbr=$sw.Current.BoundingRectangle
+      if($sn -match $pat -and $sn -notmatch '^(No|\d+)\s+Messages?$' -and !$sw.Current.IsOffscreen -and !$sbr.IsEmpty -and $sbr.Y -lt $bottomCutoff -and $sbr.Height -ge 60){$winTargets.Add($sw)}
+     } catch {}
+    }
+   }
+   if($winTargets.Count -gt 0){
+    $foundTitle=[string]$winTargets[0].Current.Name
+    $lineCond=[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::DataItem),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Text),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit),
+     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Document)
+    ))
+    foreach($wt in $winTargets){
+     $els=$wt.FindAll([Windows.Automation.TreeScope]::Descendants,$lineCond)
+     foreach($el in $els){
+      try {
+       $txt=''
+       $vp=$null
+       if($el.Current.ClassName -eq 'Edit' -and $el.Current.NativeWindowHandle){$txt=[DesktopNative]::ReadText([IntPtr]$el.Current.NativeWindowHandle)}
+       elseif($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){$txt=[string]$vp.Current.Value}
+       if([string]::IsNullOrWhiteSpace($txt)){$txt=[string]$el.Current.Name}
+       foreach($ln in ($txt -split '\r?\n')){
+        $tr=$ln.Trim()
+        if($tr.Length -gt 0 -and $tr -notmatch '^(OK|Cancel|Close|Help|Clear|Save)$' -and $seen.Add($tr)){
+         $lines.Add($tr)
+         if($lines.Count -ge 200){break}
+        }
+       }
+      } catch {}
+      if($lines.Count -ge 200){break}
+     }
+    }
+   }
+   @{pid=$proc.Id;found=($null -ne $foundTitle);title=$foundTitle;lines=@($lines)} | ConvertTo-Json -Depth 4 -Compress
   }
   'keys' {[Windows.Forms.SendKeys]::SendWait([string]$r.keys); '{"inputSent":true,"verified":false}'}
   'text' {

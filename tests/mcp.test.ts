@@ -46,6 +46,16 @@ for (const app of ['keil', 'proteus'])
           'proteus_place_terminals',
           'proteus_place_components',
           'proteus_sim_test',
+          'proteus_status',
+          'proteus_view',
+          'proteus_wire_bus_pins',
+          'proteus_connect_bus',
+          'proteus_block_move',
+          'proteus_edit_properties_batch',
+          'proteus_truth_table',
+          'proteus_build_testbench',
+          'proteus_replace_scattered_inputs',
+          'proteus_pipeline',
           'proteus_read_component',
           'proteus_set_component_properties',
           'proteus_parameter_sweep',
@@ -65,6 +75,12 @@ for (const app of ['keil', 'proteus'])
         const scanSchema = list.tools.find((t) => t.name === 'proteus_scan_canvas')!;
         assert.ok(scanSchema.inputSchema.properties!.pinTips);
         assert.ok(scanSchema.inputSchema.properties!.probePoints);
+        assert.ok(scanSchema.inputSchema.properties!.logicControls);
+        assert.ok(scanSchema.inputSchema.properties!.slim);
+        const auditSchema = list.tools.find((t) => t.name === 'proteus_audit_circuit')!;
+        assert.ok(auditSchema.inputSchema.properties!.focusRefs);
+        assert.ok(auditSchema.inputSchema.properties!.compact);
+        assert.ok(auditSchema.inputSchema.properties!.diffFromPrevious);
         const keysSchema = list.tools.find((t) => t.name === 'proteus_keys')!;
         const allowedKeys = (keysSchema.inputSchema.properties!.key as any).enum as string[];
         for (const k of ['delete', 'undo', 'redo', 'pat', 'zoom_in', 'zoom_out', 'center_cursor']) {

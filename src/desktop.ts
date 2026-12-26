@@ -201,10 +201,96 @@ export type ScanCanvasOptions = {
   icBoxes?: boolean;
   pinTips?: boolean;
   logicDots?: boolean;
+  logicControls?: boolean;
+  slim?: boolean;
   probePoints?: ProbePoint[];
   captureMode?: 'screen' | 'window';
   returnImage?: boolean;
 };
+export type IcBox = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  centerX: number;
+  centerY: number;
+  pins?: {
+    left: { x: number; y: number; inverted?: boolean }[];
+    right: { x: number; y: number; inverted?: boolean }[];
+    top: { x: number; y: number; inverted?: boolean }[];
+    bottom: { x: number; y: number; inverted?: boolean }[];
+  };
+};
+export function captureCanvasAnchor(icBoxes: IcBox[] | undefined): IcBox[] {
+  if (!Array.isArray(icBoxes)) return [];
+  return [...icBoxes]
+    .sort((a, b) => b.width * b.height - a.width * a.height)
+    .slice(0, 12)
+    .map((b) => ({
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      centerX: b.centerX,
+      centerY: b.centerY,
+    }));
+}
+export function checkCanvasDrift(
+  beforeBoxes: IcBox[] | undefined,
+  afterBoxes: IcBox[] | undefined,
+  tolerancePx = 3,
+): { drifted: boolean; dx: number; dy: number; matchedCount: number } {
+  if (!beforeBoxes?.length || !afterBoxes?.length) {
+    return { drifted: false, dx: 0, dy: 0, matchedCount: 0 };
+  }
+  const used = new Set<number>();
+  const deltas: { dx: number; dy: number }[] = [];
+  for (const b of beforeBoxes) {
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < afterBoxes.length; i++) {
+      if (used.has(i)) continue;
+      const a = afterBoxes[i];
+      if (Math.abs(a.width - b.width) <= 2 && Math.abs(a.height - b.height) <= 2) {
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+    }
+    if (bestIdx !== -1) {
+      used.add(bestIdx);
+      const a = afterBoxes[bestIdx];
+      deltas.push({ dx: a.x - b.x, dy: a.y - b.y });
+    }
+  }
+  if (!deltas.length) return { drifted: false, dx: 0, dy: 0, matchedCount: 0 };
+  const dxs = deltas.map((d) => d.dx).sort((a, b) => a - b);
+  const dys = deltas.map((d) => d.dy).sort((a, b) => a - b);
+  const mid = Math.floor(deltas.length / 2);
+  const dx = dxs[mid];
+  const dy = dys[mid];
+  const drifted = Math.abs(dx) > tolerancePx || Math.abs(dy) > tolerancePx;
+  return { drifted, dx, dy, matchedCount: deltas.length };
+}
+export async function statusBar(pid?: number): Promise<{
+  pid: number;
+  title: string;
+  statusTexts: string[];
+  messageCount: number | null;
+  sheetName: string | null;
+}> {
+  return desktop('status_bar', { pid });
+}
+export async function readSimLogWindow(pid?: number): Promise<{
+  pid: number;
+  found: boolean;
+  title: string | null;
+  lines: string[];
+}> {
+  return desktop('read_sim_log', { pid });
+}
 export async function scanCanvas(opts: ScanCanvasOptions = {}) {
   const output = opts.returnImage ? path.join(ARTIFACTS, `screen-${id()}.png`) : undefined;
   const probeXY = opts.probePoints?.length
@@ -218,6 +304,7 @@ export async function scanCanvas(opts: ScanCanvasOptions = {}) {
     icBoxes: opts.icBoxes ?? true,
     pinTips: opts.pinTips ?? (opts.icBoxes ?? true),
     logicDots: opts.logicDots ?? true,
+    logicControls: opts.logicControls ?? false,
     probeXY,
     captureMode: opts.captureMode ?? 'window',
     output,
@@ -241,12 +328,44 @@ export async function scanCanvas(opts: ScanCanvasOptions = {}) {
             : (p.state as 'HIZ' | 'CONTENTION' | 'UNKNOWN');
     }
   }
-  return {
-    ...r,
-    ...(probes ? { probes, probeValues } : {}),
+  const slim = opts.slim !== false;
+  const out: any = {
+    pid: r.pid,
+    title: r.title,
+    bounds: r.bounds,
+    region: r.region,
+    capture: r.capture,
+    dpiAware: r.dpiAware,
     snapshotId,
     returnImage: Boolean(opts.returnImage),
   };
+  if (r.path) out.path = r.path;
+  if (!slim) out.clipRect = r.clipRect;
+  const hasWireScan = Boolean(opts.scanX?.length || opts.scanY?.length);
+  if (!slim || hasWireScan) out.wires = r.wires;
+  if (opts.icBoxes !== false && r.icBoxes !== undefined) out.icBoxes = r.icBoxes;
+  if (r.gridPitchPx !== undefined) out.gridPitchPx = r.gridPitchPx;
+  if (opts.logicDots !== false && r.logicDots !== undefined) {
+    if (slim) {
+      const ld: any = {
+        redHigh: r.logicDots.redHigh,
+        blueLow: r.logicDots.blueLow,
+        grayHiZ: r.logicDots.grayHiZ,
+        yellowContention: r.logicDots.yellowContention,
+      };
+      if (r.logicDots.contentionPoints?.length) ld.contentionPoints = r.logicDots.contentionPoints;
+      if (r.logicDots.hiZPoints?.length) ld.hiZPoints = r.logicDots.hiZPoints;
+      out.logicDots = ld;
+    } else {
+      out.logicDots = r.logicDots;
+    }
+  }
+  if (opts.logicControls && r.logicControls !== undefined) out.logicControls = r.logicControls;
+  if (probes) {
+    out.probes = probes;
+    out.probeValues = probeValues;
+  }
+  return out;
 }
 export function assertSafeCanvasPoint(
   x: number,

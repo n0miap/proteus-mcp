@@ -13,8 +13,14 @@ import {
   assertSweepAllowed,
   normalizeExpectedLogic,
   titleMatchesProject,
+  pipeline,
 } from '../src/proteus.js';
-import { assertSafeCanvasPoint, type Inspection } from '../src/desktop.js';
+import {
+  assertSafeCanvasPoint,
+  captureCanvasAnchor,
+  checkCanvasDrift,
+  type Inspection,
+} from '../src/desktop.js';
 
 const testRoot = process.env.EDA_MCP_TEST_ROOT || path.join(ROOT, 'examples');
 
@@ -302,4 +308,47 @@ test('two-tier sandbox: cloneProject destDir/module mode, isSandboxProject, and 
     if (backupPath) await fs.unlink(backupPath).catch(() => {});
     await fs.rm(subDir, { recursive: true, force: true }).catch(() => {});
   }
+});
+
+test('captureCanvasAnchor and checkCanvasDrift detect uniform canvas shift', () => {
+  const before = [
+    { x: 200, y: 300, width: 80, height: 120, centerX: 240, centerY: 360 },
+    { x: 400, y: 300, width: 60, height: 90, centerX: 430, centerY: 345 },
+  ];
+  const anchor = captureCanvasAnchor(before);
+  assert.equal(anchor.length, 2);
+  const stable = checkCanvasDrift(anchor, before);
+  assert.equal(stable.drifted, false);
+  assert.equal(stable.matchedCount, 2);
+  const shifted = before.map((b) => ({ ...b, x: b.x + 18, y: b.y - 6 }));
+  const drift = checkCanvasDrift(anchor, shifted, 3);
+  assert.equal(drift.drifted, true);
+  assert.equal(drift.dx, 18);
+  assert.equal(drift.dy, -6);
+});
+
+test('pipeline rejects empty or oversized step arrays before running anything', async () => {
+  await assert.rejects(pipeline({ steps: [] }), /1\.\.12/);
+  await assert.rejects(
+    pipeline({ steps: Array.from({ length: 13 }, () => ({ tool: 'status' as const })) }),
+    /1\.\.12/,
+  );
+  const badView = await pipeline({ steps: [{ tool: 'view', args: { action: 'invalid' } }] });
+  assert.equal(badView.ok, false);
+  assert.equal(badView.failedAt, 0);
+  const badSheet = await pipeline({
+    steps: [{ tool: 'setup_sheet', args: { preset: 'A5' } }],
+  });
+  assert.equal(badSheet.ok, false);
+  assert.equal(badSheet.failedAt, 0);
+  const badSave = await pipeline({
+    steps: [
+      {
+        tool: 'save_project',
+        args: { file: path.join(testRoot, 'orig.pdsprj'), allowOriginal: 'false' },
+      },
+    ],
+  });
+  assert.equal(badSave.ok, false);
+  assert.match(badSave.results[0].error, /boolean/);
 });
