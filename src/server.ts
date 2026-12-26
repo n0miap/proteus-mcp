@@ -23,8 +23,8 @@ function tool(
     try {
       const value = desktop ? await exclusive('desktop-workflow', () => fn(a)) : await fn(a);
       const content: any[] = [{ type: 'text', text: JSON.stringify(value) }];
-      const shot = value?.snapshotId ? value : value?.screenshot;
-      if (shot?.path)
+      const shot = value?.snapshotId && value?.path ? value : value?.screenshot;
+      if (value?.returnImage !== false && shot?.path)
         content.push({
           type: 'image',
           mimeType: 'image/png',
@@ -143,9 +143,18 @@ if (app === 'keil') {
     (a) => proteus.auditCircuit(a.pid),
     true,
   );
+  const cropRect = z.object({
+    x: z.number().int().nonnegative(),
+    y: z.number().int().nonnegative(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  });
+  const keyEnum = z.enum(
+    Object.keys(ui.PROTEUS_KEY_MAP) as [ui.ProteusKey, ...ui.ProteusKey[]],
+  );
   tool(
     'proteus_clone_project',
-    'Safely copy a .pdsprj/.dsn project to <name>_<suffix>_<timestamp><ext> without overwriting or deleting the source. Use before parameter sweeps or major redesigns.',
+    'Safely copy a .pdsprj/.dsn project to <name>_<suffix>_<timestamp><ext> without overwriting or deleting the source. Supports optional destDir (inside allowedRoots) and mode="full" (full-project clone, *_ai_exp_*) or mode="module" (isolated sub-module sandbox, *_ai_sandbox_*).',
     {
       file,
       suffix: z
@@ -153,8 +162,68 @@ if (app === 'keil') {
         .regex(/^[a-zA-Z0-9_-]{1,32}$/)
         .default('ai_exp'),
       openAfter: z.boolean().default(false),
+      destDir: file.optional().describe('Optional destination directory inside allowedRoots'),
+      mode: z.enum(['full', 'module']).default('full'),
     },
-    (a) => proteus.cloneProject(a.file, a.suffix, a.openAfter),
+    (a) => proteus.cloneProject(a.file, a.suffix, a.openAfter, a.destDir, a.mode),
+    true,
+  );
+  tool(
+    'proteus_promote_clone',
+    'Promote a verified AI clone/sandbox (*_ai_exp_* or *_ai_sandbox_*) back onto a target/original project path. Automatically creates a timestamped .bak backup before overwriting targetFile. Only call after explicit user confirmation.',
+    {
+      cloneFile: file,
+      targetFile: file,
+    },
+    (a) => proteus.promoteClone(a.cloneFile, a.targetFile),
+    true,
+  );
+  tool(
+    'proteus_scan_canvas',
+    'Fast in-memory Live Observer (~50ms, zero PNG bloat by default): captures PrintWindow in RAM, detects Proteus dark-green wires along scanX/scanY lines, IC bounding boxes, live simulation logic pin dots (Red=HIGH, Blue=LOW, Gray=Hi-Z, Yellow=BUS CONTENTION), and ClipCursor state. Also returns a reusable 5-minute snapshotId for immediate clicks/batches. Set returnImage=true only if you want a cropped PNG image returned.',
+    {
+      pid,
+      region: cropRect.optional(),
+      scanX: z.array(z.number().int().nonnegative()).max(20).optional(),
+      scanY: z.array(z.number().int().nonnegative()).max(20).optional(),
+      icBoxes: z.boolean().default(true),
+      logicDots: z.boolean().default(true),
+      captureMode: z.enum(['screen', 'window']).default('window'),
+      returnImage: z.boolean().default(false),
+    },
+    (a) => ui.scanCanvas(a),
+    true,
+  );
+  tool(
+    'proteus_menu',
+    'List or directly invoke any enabled Proteus Win32 menu item via WM_COMMAND (~50ms, zero mouse clicks, zero screenshots). Example queries: "Set Sheet Sizes", "Property Assignment", "Simulation Log", "Undo", "Zoom In".',
+    {
+      pid,
+      action: z.enum(['list', 'invoke']),
+      query: z.string().optional(),
+      command: z.number().int().positive().optional(),
+    },
+    (a) => proteus.proteusMenu(a.pid, a.action, a.query, a.command),
+    true,
+  );
+  tool(
+    'proteus_label_wires',
+    'Batch-assign wire/net labels cleanly in one call: switches to Wire Label Mode via UIA, clicks each (x, y) wire, types the label into Edit Wire Label, presses Enter, and returns to Selection Mode. Zero screenshots required.',
+    {
+      snapshotId: z.string().uuid(),
+      items: z
+        .array(
+          z.object({
+            x: z.number().int().nonnegative(),
+            y: z.number().int().nonnegative(),
+            label: z.string().min(1).max(64),
+          }),
+        )
+        .min(1)
+        .max(30),
+      settleMs: z.number().int().min(0).max(500).default(80),
+    },
+    (a) => proteus.labelWires(a.snapshotId, a.items, a.settleMs),
     true,
   );
   tool(
@@ -194,13 +263,15 @@ if (app === 'keil') {
   );
   tool(
     'proteus_screenshot',
-    'Focus Proteus and capture window. Defaults to captureMode=window (PrintWindow with automatic screen fallback if black). Returns image and a single-use 60-second snapshotId for clicks.',
+    'Focus Proteus and capture window (or optional cropped ROI). Defaults to captureMode=window. Returns reusable 5-minute snapshotId (valid until window moves/resizes). Prefer proteus_scan_canvas for wire/logic-dot inspection without PNG bloat.',
     {
       pid,
       maximize: z.boolean().default(false),
       captureMode: z.enum(['screen', 'window']).default('window'),
+      crop: cropRect.optional(),
+      returnImage: z.boolean().default(true),
     },
-    (a) => ui.screenshot(a.pid, a.maximize, a.captureMode),
+    (a) => ui.screenshot(a.pid, a.maximize, a.captureMode, a.crop, a.returnImage),
     true,
   );
   tool(
@@ -262,7 +333,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_batch_actions',
-    'Execute 1..40 planned clicks/Escape from one fresh screenshot. Use only within an unchanged canvas view, not across zoom/pan/dialog transitions. Stops on focus/bounds/dialog/cursor failure, reports partial completion, never auto-retry. One final screenshot; circuit correctness remains unverified.',
+    'Execute 1..40 planned actions (click, drag, key, type, wait, escape) from a reusable snapshotId. Defaults to returnImage=false (no screenshot spam); pass returnImage=true only when visual verification is needed. Set allowDialog=true when actions intentionally open/interact with inline dialogs like Edit Wire Label or PAT.',
     {
       snapshotId: z.string().uuid(),
       actions: z
@@ -275,6 +346,18 @@ if (app === 'keil') {
               button: z.enum(['left', 'right']).default('left'),
               double: z.boolean().default(false),
             }),
+            z.object({
+              kind: z.literal('drag'),
+              x: z.number().int().nonnegative(),
+              y: z.number().int().nonnegative(),
+              toX: z.number().int().nonnegative(),
+              toY: z.number().int().nonnegative(),
+              button: z.enum(['left', 'right']).default('left'),
+              steps: z.number().int().min(2).max(25).default(8),
+            }),
+            z.object({ kind: z.literal('key'), key: keyEnum }),
+            z.object({ kind: z.literal('type'), text: z.string().max(512) }),
+            z.object({ kind: z.literal('wait'), ms: z.number().int().min(10).max(3000) }),
             z.object({ kind: z.literal('escape') }),
           ]),
         )
@@ -289,44 +372,31 @@ if (app === 'keil') {
         .describe(
           'Minimum settle time; nearby same-button clicks also respect double-click timing',
         ),
+      returnImage: z.boolean().default(false),
+      allowDialog: z.boolean().default(false),
     },
-    (a) => ui.batch(a.snapshotId, a.actions, a.settleMs),
+    (a) =>
+      ui.batch(
+        a.snapshotId,
+        a.actions.map((step: any) =>
+          step.kind === 'key'
+            ? { kind: 'key', keys: ui.PROTEUS_KEY_MAP[step.key as ui.ProteusKey] }
+            : step,
+        ),
+        a.settleMs,
+        false,
+        { returnImage: a.returnImage, allowDialog: a.allowDialog },
+      ),
     true,
   );
   tool(
     'proteus_keys',
-    'Send a supported shortcut to focused Proteus only; inspect afterwards. Note: mirror_y has no default Proteus 8 keybinding (use orientation toolbar click instead).',
+    'Send any supported Proteus 8 shortcut to focused Proteus (including delete, undo, redo, copy, paste, zoom_in/out/fit, center_cursor, pat, rotate/mirror, run/pause/stop sim, arrows).',
     {
       pid,
-      key: z.enum([
-        'escape',
-        'enter',
-        'tab',
-        'select_all',
-        'find_component',
-        'save',
-        'rotate_cw',
-        'rotate_ccw',
-        'mirror_x',
-        'zoom_fit',
-      ]),
+      key: keyEnum,
     },
-    (a) =>
-      ui.keys(
-        {
-          escape: '{ESC}',
-          enter: '{ENTER}',
-          tab: '{TAB}',
-          select_all: '^a',
-          find_component: 'e',
-          save: '^s',
-          rotate_cw: '{SUBTRACT}',
-          rotate_ccw: '{ADD}',
-          mirror_x: '^m',
-          zoom_fit: '{F8}',
-        }[a.key as 'escape'],
-        a.pid,
-      ),
+    (a) => ui.keys(ui.PROTEUS_KEY_MAP[a.key as ui.ProteusKey], a.pid),
     true,
   );
   tool(
@@ -338,10 +408,10 @@ if (app === 'keil') {
   );
   tool(
     'proteus_control',
-    'Invoke or set a uniquely identified control. Get selectors from inspect.',
+    'Invoke, set value, or click (via UIA BoundingRectangle center) a uniquely identified control — works on all Proteus toolbar buttons (Selection Mode, Wire Label Mode, Terminals Mode, Undo Changes, X-Mirror, etc.) with zero screenshots.',
     {
       pid,
-      action: z.enum(['invoke', 'set_value']),
+      action: z.enum(['invoke', 'set_value', 'click_control']),
       name: z.string().optional(),
       automationId: z.string().optional(),
       class: z.string().optional(),
@@ -393,23 +463,27 @@ if (app === 'keil') {
   );
   tool(
     'proteus_simulation',
-    'Start, pause, stop or inspect simulation. Returns native menu state evidence and screenshot; unknown remains unverified.',
-    { pid, action: z.enum(['start', 'pause', 'stop', 'status']) },
-    (a) => proteus.simulation(a.action, a.pid),
+    'Start, pause, stop or inspect simulation. Returns native menu state evidence (and optional screenshot; set returnImage=false to skip PNG capture and pair with proteus_scan_canvas).',
+    {
+      pid,
+      action: z.enum(['start', 'pause', 'stop', 'status']),
+      returnImage: z.boolean().default(true),
+    },
+    (a) => proteus.simulation(a.action, a.pid, a.returnImage),
     true,
   );
   tool(
     'proteus_read_logs',
-    'Return accessible window text; custom-rendered logs may require screenshots.',
-    { pid },
-    (a) => proteus.logs(a.pid),
+    'Read Proteus window text or (with openSimLog=true) open and extract real Simulation Log error/warning messages cleanly via WM_COMMAND.',
+    { pid, openSimLog: z.boolean().default(false) },
+    (a) => proteus.logs(a.pid, a.openSimLog),
     true,
   );
   tool(
     'proteus_save_project',
-    'Back up and save the exact project opened or firmware-verified through this MCP session.',
-    { pid, file },
-    (a) => proteus.saveProject(a.file, a.pid),
+    'Back up and save a clone/sandbox project freely (*_ai_exp_* or *_ai_sandbox_*). Refuses to overwrite original projects unless allowOriginal=true after explicit user confirmation.',
+    { pid, file, allowOriginal: z.boolean().default(false) },
+    (a) => proteus.saveProject(a.file, a.pid, a.allowOriginal),
     true,
   );
 }

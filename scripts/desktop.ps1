@@ -55,7 +55,7 @@ public class DesktopNative {
  [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit,IntPtr param);
  // Count top-level dialogs only. The common file dialog embeds native #32770
  // panels; UIA checks the active dialog's descendants separately below.
- [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint flags);
  public static IntPtr ExportDialog(uint pid) {
   IntPtr result=IntPtr.Zero;
   int count=0;
@@ -95,6 +95,7 @@ public class DesktopNative {
  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int n);
  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out RECT r);
+ [DllImport("user32.dll")] public static extern bool GetClipCursor(out RECT r);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
  public struct POINT { public int X,Y; public POINT(int x,int y){X=x;Y=y;} }
@@ -104,6 +105,159 @@ public class DesktopNative {
  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a,uint b,bool attach);
  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
  public struct RECT { public int Left,Top,Right,Bottom; }
+ public static System.Drawing.Bitmap CropBitmap(System.Drawing.Bitmap src,int x,int y,int w,int h) {
+  int cx=Math.Max(0,Math.Min(x,src.Width-1));
+  int cy=Math.Max(0,Math.Min(y,src.Height-1));
+  int cw=Math.Max(1,Math.Min(w,src.Width-cx));
+  int ch=Math.Max(1,Math.Min(h,src.Height-cy));
+  var rect=new System.Drawing.Rectangle(cx,cy,cw,ch);
+  return src.Clone(rect,src.PixelFormat);
+ }
+ public static System.Collections.Generic.Dictionary<string,object> ScanCanvas(
+   System.Drawing.Bitmap bmp,int rx,int ry,int rw,int rh,
+   int[] scanX,int[] scanY,bool findBoxes,bool findDots) {
+  int x0=Math.Max(0,Math.Min(rx,bmp.Width-1));
+  int y0=Math.Max(0,Math.Min(ry,bmp.Height-1));
+  int x1=x0+Math.Min(bmp.Width-x0,Math.Max(1,rw));
+  int y1=y0+Math.Min(bmp.Height-y0,Math.Max(1,rh));
+  var rect=new System.Drawing.Rectangle(0,0,bmp.Width,bmp.Height);
+  var data=bmp.LockBits(rect,System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+  var result=new System.Collections.Generic.Dictionary<string,object>();
+  result["clampedRegion"]=new System.Collections.Generic.Dictionary<string,int>{{"x",x0},{"y",y0},{"width",x1-x0},{"height",y1-y0}};
+  try {
+   int stride=data.Stride;
+   var buf=new byte[stride*bmp.Height];
+   Marshal.Copy(data.Scan0,buf,0,buf.Length);
+   // 1. Wire scan lines (Proteus dark-green wires: R<=15, G=45..95, B<=15)
+   var wiresX=new System.Collections.Generic.Dictionary<string,System.Collections.Generic.List<int>>();
+   if(scanX!=null) {
+    foreach(int sx in scanX) {
+     if(sx<0||sx>=bmp.Width) continue;
+     var runs=new System.Collections.Generic.List<int>();
+     bool inRun=false; int start=0;
+     for(int y=y0;y<y1;y++) {
+      int idx=y*stride+sx*4;
+      byte b=buf[idx],g=buf[idx+1],r=buf[idx+2];
+      bool isG=(r<=15 && g>=45 && g<=95 && b<=15);
+      if(isG && !inRun){inRun=true;start=y;}
+      else if(!isG && inRun){inRun=false;runs.Add((start+y-1)/2);}
+     }
+     if(inRun) runs.Add((start+y1-1)/2);
+     wiresX[sx.ToString()]=runs;
+    }
+   }
+   var wiresY=new System.Collections.Generic.Dictionary<string,System.Collections.Generic.List<int>>();
+   if(scanY!=null) {
+    foreach(int sy in scanY) {
+     if(sy<0||sy>=bmp.Height) continue;
+     var runs=new System.Collections.Generic.List<int>();
+     bool inRun=false; int start=0;
+     for(int x=x0;x<x1;x++) {
+      int idx=sy*stride+x*4;
+      byte b=buf[idx],g=buf[idx+1],r=buf[idx+2];
+      bool isG=(r<=15 && g>=45 && g<=95 && b<=15);
+      if(isG && !inRun){inRun=true;start=x;}
+      else if(!isG && inRun){inRun=false;runs.Add((start+x-1)/2);}
+     }
+     if(inRun) runs.Add((start+x1-1)/2);
+     wiresY[sy.ToString()]=runs;
+    }
+   }
+   result["wires"]=new System.Collections.Generic.Dictionary<string,object>{{"verticalScans",wiresX},{"horizontalScans",wiresY}};
+   // 2. Simulation logic dot detector (Red=HIGH, Blue=LOW, Yellow=CONTENTION, Gray=Hi-Z)
+   if(findDots) {
+    int rw2=x1-x0, rh2=y1-y0;
+    var tag=new byte[rw2*rh2]; // 1=red,2=blue,3=yellow,4=gray
+    for(int y=y0;y<y1;y++) {
+     int rowOff=y*stride, tRow=(y-y0)*rw2;
+     for(int x=x0;x<x1;x++) {
+      int idx=rowOff+x*4;
+      byte b=buf[idx],g=buf[idx+1],r=buf[idx+2];
+      if(r>200 && g>200 && b<60) tag[tRow+(x-x0)]=3;
+      else if(r>210 && g<40 && b<40) tag[tRow+(x-x0)]=1;
+      else if(b>210 && r<40 && g<40) tag[tRow+(x-x0)]=2;
+      else if(r>=118 && r<=142 && Math.Abs(r-g)<=4 && Math.Abs(g-b)<=4) tag[tRow+(x-x0)]=4;
+     }
+    }
+    var visited=new bool[rw2*rh2];
+    int cRed=0,cBlue=0,cYellow=0,cGray=0;
+    var yellows=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,int>>();
+    var grays=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,int>>();
+    var q=new System.Collections.Generic.Queue<int>();
+    for(int py=0;py<rh2;py++) {
+     for(int px=0;px<rw2;px++) {
+      int p=py*rw2+px;
+      byte t=tag[p];
+      if(t==0||visited[p]) continue;
+      int minX=px,maxX=px,minY=py,maxY=py,cnt=0;
+      visited[p]=true; q.Enqueue(p);
+      while(q.Count>0) {
+       int cur=q.Dequeue(); cnt++;
+       int cx=cur%rw2, cy=cur/rw2;
+       if(cx<minX)minX=cx; if(cx>maxX)maxX=cx; if(cy<minY)minY=cy; if(cy>maxY)maxY=cy;
+       if(cx>0 && !visited[cur-1] && tag[cur-1]==t){visited[cur-1]=true;q.Enqueue(cur-1);}
+       if(cx+1<rw2 && !visited[cur+1] && tag[cur+1]==t){visited[cur+1]=true;q.Enqueue(cur+1);}
+       if(cy>0 && !visited[cur-rw2] && tag[cur-rw2]==t){visited[cur-rw2]=true;q.Enqueue(cur-rw2);}
+       if(cy+1<rh2 && !visited[cur+rw2] && tag[cur+rw2]==t){visited[cur+rw2]=true;q.Enqueue(cur+rw2);}
+      }
+      int bw=maxX-minX+1, bh=maxY-minY+1;
+      // Logic pin dots are compact square blobs ~3..10px (exclude 1px grid lines or large UI blocks)
+      if(bw>=3 && bw<=11 && bh>=3 && bh<=11 && cnt>=6 && cnt<=95 && Math.Abs(bw-bh)<=3) {
+       int cx=x0+(minX+maxX)/2, cy=y0+(minY+maxY)/2;
+       if(t==1) cRed++;
+       else if(t==2) cBlue++;
+       else if(t==3){cYellow++; if(yellows.Count<30) yellows.Add(new System.Collections.Generic.Dictionary<string,int>{{"x",cx},{"y",cy}});}
+       else if(t==4){cGray++; if(grays.Count<40) grays.Add(new System.Collections.Generic.Dictionary<string,int>{{"x",cx},{"y",cy}});}
+      }
+     }
+    }
+    result["logicDots"]=new System.Collections.Generic.Dictionary<string,object>{
+     {"redHigh",cRed},{"blueLow",cBlue},{"grayHiZ",cGray},{"yellowContention",cYellow},
+     {"contentionPoints",yellows},{"hiZPoints",grays}
+    };
+   }
+   // 3. IC rectangle detector (Proteus dark-red component outlines R=110..150, G<=15, B<=15)
+   if(findBoxes) {
+    var boxes=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,int>>();
+    var seen=new System.Collections.Generic.HashSet<string>();
+    for(int y=y0;y<y1-20;y++) {
+     int rowOff=y*stride;
+     int x=x0;
+     while(x<x1-20) {
+      int idx=rowOff+x*4;
+      if(buf[idx+2]>=110 && buf[idx+2]<=150 && buf[idx+1]<=15 && buf[idx]<=15) {
+       int ex=x;
+       while(ex<x1 && buf[rowOff+ex*4+2]>=110 && buf[rowOff+ex*4+2]<=150 && buf[rowOff+ex*4+1]<=15 && buf[rowOff+ex*4]<=15) ex++;
+       int w=ex-x;
+       if(w>=24 && w<=220) {
+        // Check vertical left & right edges downward
+        int ey=y;
+        while(ey<y1) {
+         int li=ey*stride+x*4, ri=ey*stride+(ex-1)*4;
+         bool lOk=(buf[li+2]>=110 && buf[li+2]<=150 && buf[li+1]<=15 && buf[li]<=15);
+         bool rOk=(buf[ri+2]>=110 && buf[ri+2]<=150 && buf[ri+1]<=15 && buf[ri]<=15);
+         if(!lOk||!rOk) break;
+         ey++;
+        }
+        int h=ey-y;
+        if(h>=24 && h<=320) {
+         string key=(x/8)+":"+(y/8)+":"+(w/8)+":"+(h/8);
+         if(seen.Add(key) && boxes.Count<60) {
+          boxes.Add(new System.Collections.Generic.Dictionary<string,int>{
+           {"x",x},{"y",y},{"width",w},{"height",h},{"centerX",x+w/2},{"centerY",y+h/2}
+          });
+         }
+        }
+       }
+       x=ex+1;
+      } else x++;
+     }
+    }
+    result["icBoxes"]=boxes;
+   }
+  } finally {bmp.UnlockBits(data);}
+  return result;
+ }
 }
 '@
 $dpiAware=$false
@@ -150,6 +304,32 @@ function Invoke-DesktopRequest($r) {
 if($r.action -eq 'black_probe'){
  $bmp=[Drawing.Bitmap]::new(32,32)
  try{$black=[DesktopNative]::IsBlack($bmp);$bmp.SetPixel(31,31,[Drawing.Color]::White);@{black=$black;nonBlack=[DesktopNative]::IsBlack($bmp)}|ConvertTo-Json -Compress}finally{$bmp.Dispose()}
+ return
+}
+if($r.action -eq 'scan_probe'){
+ $bmp=[Drawing.Bitmap]::new(120,120)
+ $g=[Drawing.Graphics]::FromImage($bmp)
+ try {
+  $g.Clear([Drawing.Color]::White)
+  # 1px odd-row dark-red IC box at (10,11) 30x30
+  $penRed=[Drawing.Pen]::new([Drawing.Color]::FromArgb(128,0,0),1)
+  $g.DrawRectangle($penRed,10,11,30,30)
+  $penRed.Dispose()
+  # Dark-green wire at y=25 from x=41..80
+  $penWire=[Drawing.Pen]::new([Drawing.Color]::FromArgb(0,64,0),1)
+  $g.DrawLine($penWire,41,25,80,25)
+  $penWire.Dispose()
+  # Large >200px gray block (must NOT create false-positive grayHiZ shards)
+  $brGray=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(128,128,128))
+  $g.FillRectangle($brGray,60,60,30,30)
+  $brGray.Dispose()
+  # 5x5 yellow contention dot at (50,23)
+  $brYel=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(255,255,0))
+  $g.FillRectangle($brYel,48,23,5,5)
+  $brYel.Dispose()
+  $scan=[DesktopNative]::ScanCanvas($bmp,0,0,120,120,[int[]]@(60),$null,$true,$true)
+  $scan | ConvertTo-Json -Depth 8 -Compress
+ } finally {$g.Dispose();$bmp.Dispose()}
  return
 }
 if($r.action -eq 'dpi_probe'){
@@ -232,8 +412,8 @@ try {
   }
   '{"inputSent":true,"verified":false}';return
  }
- $exportControl=$r.action -in @('invoke','set_value') -and $r.scope -eq 'export'
- if ($r.action -in @('inspect','invoke','set_value')) {
+ $exportControl=$r.action -in @('invoke','set_value','click_control') -and $r.scope -eq 'export'
+ if ($r.action -in @('inspect','invoke','set_value','click_control')) {
  # Include owned dialogs. Re-enumerate after focus changes, not for screenshots/clicks.
  $windows = if($exportControl){
   $opening=[Diagnostics.Stopwatch]::StartNew()
@@ -267,7 +447,7 @@ try {
    $filters+=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)
   }
   $filter=if($filters.Count -eq 1){$filters[0]}else{[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]$filters)}
- }elseif($r.action -in @('invoke','set_value') -and $r.class){
+ }elseif($r.action -in @('invoke','set_value','click_control') -and $r.class){
   $filter=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty,[string]$r.class,[Windows.Automation.PropertyConditionFlags]::IgnoreCase)
  }
  $cacheScope=$cache.Activate()
@@ -320,19 +500,71 @@ try {
      $capture=if($printed){'window_printwindow'}else{'screen_fallback_printwindow_failed_or_black'}
     }
     if(!$printed){$g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)}
-    $bmp.Save($r.output,[Drawing.Imaging.ImageFormat]::Png)
+    if($r.crop){
+     $cropped=[DesktopNative]::CropBitmap($bmp,[int]$r.crop.x,[int]$r.crop.y,[int]$r.crop.width,[int]$r.crop.height)
+     try{$cropped.Save($r.output,[Drawing.Imaging.ImageFormat]::Png)}finally{$cropped.Dispose()}
+    }else{
+     $bmp.Save($r.output,[Drawing.Imaging.ImageFormat]::Png)
+    }
    } finally {$g.Dispose();$bmp.Dispose()}
-   @{path=$r.output;pid=$proc.Id;title=$winTitle;bounds=@{x=$rect.Left;y=$rect.Top;width=$w;height=$height};dpiAware=$dpiAware;capture=$capture} | ConvertTo-Json -Compress
+   $out=@{path=$r.output;pid=$proc.Id;title=$winTitle;bounds=@{x=$rect.Left;y=$rect.Top;width=$w;height=$height};dpiAware=$dpiAware;capture=$capture}
+   if($r.crop){$out.crop=$r.crop}
+   $out | ConvertTo-Json -Depth 6 -Compress
+  }
+  'scan_canvas' {
+   Wait-DesktopIdle $proc 15 150
+   $w=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
+   if ($w -le 0 -or $height -le 0) {throw 'Invalid window bounds'}
+   $bmp=[Drawing.Bitmap]::new($w,$height); $g=[Drawing.Graphics]::FromImage($bmp)
+   $capture='screen_pixels_may_be_occluded'
+   try {
+    $printed=$false
+    if($r.captureMode -ne 'screen'){
+     $dc=$g.GetHdc()
+     try{$printed=[DesktopNative]::PrintWindow($h,$dc,2)}finally{$g.ReleaseHdc($dc)}
+     if($printed){$printed= ![DesktopNative]::IsBlack($bmp)}
+     $capture=if($printed){'window_printwindow'}else{'screen_fallback_printwindow_failed_or_black'}
+    }
+    if(!$printed){$g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)}
+    $rx=if($r.region){[int]$r.region.x}else{163}
+    $ry=if($r.region){[int]$r.region.y}else{130}
+    $rw=if($r.region){[int]$r.region.width}else{[Math]::Max(1,$w-167)}
+    $rh=if($r.region){[int]$r.region.height}else{[Math]::Max(1,$height-184)}
+    [int[]]$sx=if($null -ne $r.scanX){@($r.scanX | ForEach-Object {[int]$_})}else{$null}
+    [int[]]$sy=if($null -ne $r.scanY){@($r.scanY | ForEach-Object {[int]$_})}else{$null}
+    $findBoxes=($r.icBoxes -ne $false)
+    $findDots=($r.logicDots -ne $false)
+    $scan=[DesktopNative]::ScanCanvas($bmp,$rx,$ry,$rw,$rh,$sx,$sy,$findBoxes,$findDots)
+    if($r.output){
+     $cropped=[DesktopNative]::CropBitmap($bmp,$rx,$ry,$rw,$rh)
+     try{$cropped.Save($r.output,[Drawing.Imaging.ImageFormat]::Png)}finally{$cropped.Dispose()}
+    }
+   } finally {$g.Dispose();$bmp.Dispose()}
+   $clip=[DesktopNative+RECT]::new(); [void][DesktopNative]::GetClipCursor([ref]$clip)
+   $out=@{
+    pid=$proc.Id;title=$winTitle;
+    bounds=@{x=$rect.Left;y=$rect.Top;width=$w;height=$height};
+    region=$scan['clampedRegion'];
+    capture=$capture;dpiAware=$dpiAware;
+    clipRect=@{left=$clip.Left;top=$clip.Top;right=$clip.Right;bottom=$clip.Bottom};
+    wires=$scan['wires'];
+    icBoxes=$scan['icBoxes'];
+    logicDots=$scan['logicDots']
+   }
+   if($r.output){$out.path=$r.output}
+   $out | ConvertTo-Json -Depth 8 -Compress
   }
   {$_ -in 'click','batch'} {
    $steps=Get-DesktopSteps $r
    if($r.action -eq 'batch' -and $null -ne $r.settleMs -and ([int]$r.settleMs -lt 20 -or [int]$r.settleMs -gt 1000)){throw 'Invalid settleMs'}
+   $allowDialog=[bool]$r.allowDialog
    $completed=0;$previousClick=$null
    $batchClock=[Diagnostics.Stopwatch]::StartNew()
    try { foreach($step in $steps){
    if($r.action -eq 'batch' -and $batchClock.ElapsedMilliseconds -gt 28000){throw 'Batch time budget reached; inspect partial result'}
+   $kind=if($step.kind){[string]$step.kind}else{'click'}
    # Wait before input, then recheck all safety conditions after waiting.
-   if($previousClick -and $step.kind -ne 'escape'){
+   if($previousClick -and $kind -eq 'click'){
     $button=if($step.button -eq 'right'){'right'}else{'left'}
     $guard=[DesktopNative]::ClickGuardMs([int]$step.x,[int]$step.y,$button,$previousClick.x,$previousClick.y,$previousClick.button,[int]($batchClock.ElapsedMilliseconds-$previousClick.time),[DesktopNative]::GetSystemMetrics(36),[DesktopNative]::GetSystemMetrics(37),[Windows.Forms.SystemInformation]::DoubleClickTime)
     if($guard -gt 0){Wait-DesktopIdle $proc $guard}
@@ -342,9 +574,44 @@ try {
    [uint32]$activePid=0
    [void][DesktopNative]::GetWindowThreadProcessId([DesktopNative]::GetForegroundWindow(),[ref]$activePid)
    if($activePid -ne $proc.Id){throw 'Target application lost focus'}
-   if(![Windows.Automation.AutomationElement]::FromHandle($h).Current.IsEnabled){throw 'Modal dialog opened; inspect before continuing'}
-   if($step.kind -eq 'escape'){
+   if(!$allowDialog -and $kind -notin @('escape','wait') -and ![Windows.Automation.AutomationElement]::FromHandle($h).Current.IsEnabled){throw 'Modal dialog opened; inspect before continuing'}
+   if($kind -eq 'escape'){
     [Windows.Forms.SendKeys]::SendWait('{ESC}')
+   }elseif($kind -eq 'wait'){
+    $ms=[Math]::Max(10,[Math]::Min(3000,[int]$step.ms))
+    Start-Sleep -Milliseconds $ms
+   }elseif($kind -eq 'key'){
+    [Windows.Forms.SendKeys]::SendWait([string]$step.keys)
+   }elseif($kind -eq 'type'){
+    $escaped=([string]$step.text -replace '([+^%~(){}\[\]])','{$1}')
+    [Windows.Forms.SendKeys]::SendWait($escaped)
+   }elseif($kind -eq 'drag'){
+    $wW=$rect.Right-$rect.Left; $wH=$rect.Bottom-$rect.Top
+    if($step.x -lt 0 -or $step.y -lt 0 -or $step.x -ge $wW -or $step.y -ge $wH -or $step.toX -lt 0 -or $step.toY -lt 0 -or $step.toX -ge $wW -or $step.toY -ge $wH){throw 'Coordinates outside application window'}
+    $p0=[DesktopNative+POINT]::new($rect.Left+[int]$step.x,$rect.Top+[int]$step.y)
+    $p1=[DesktopNative+POINT]::new($rect.Left+[int]$step.toX,$rect.Top+[int]$step.toY)
+    [uint32]$pointPid=0; [void][DesktopNative]::GetWindowThreadProcessId([DesktopNative]::WindowFromPoint($p0),[ref]$pointPid)
+    if($pointPid -ne $proc.Id){throw 'Drag start point is occluded by another application; capture again.'}
+    [uint32]$endPid=0; [void][DesktopNative]::GetWindowThreadProcessId([DesktopNative]::WindowFromPoint($p1),[ref]$endPid)
+    if($endPid -ne $proc.Id){throw 'Drag end point is occluded by another application; capture again.'}
+    [void][DesktopNative]::SetCursorPos($p0.X,$p0.Y); Wait-DesktopIdle $proc 20
+    $actual=[Windows.Forms.Cursor]::Position
+    if([Math]::Abs($actual.X-$p0.X) -gt 2 -or [Math]::Abs($actual.Y-$p0.Y) -gt 2){
+     $clip=[DesktopNative+RECT]::new(); [void][DesktopNative]::GetClipCursor([ref]$clip)
+     throw "Cursor clipped or moved; expected=($($p0.X),$($p0.Y)) actual=($($actual.X),$($actual.Y)) clipRect=($($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom)); input cancelled"
+    }
+    $down=2; $up=4; if($step.button -eq 'right'){$down=8;$up=16}
+    $dragSteps=if($step.steps){[Math]::Max(2,[Math]::Min(25,[int]$step.steps))}else{8}
+    [DesktopNative]::mouse_event($down,0,0,0,[UIntPtr]::Zero)
+    try {
+     for($ds=1;$ds -le $dragSteps;$ds++){
+      $nx=[int][Math]::Round($p0.X+($p1.X-$p0.X)*$ds/$dragSteps)
+      $ny=[int][Math]::Round($p0.Y+($p1.Y-$p0.Y)*$ds/$dragSteps)
+      [void][DesktopNative]::SetCursorPos($nx,$ny)
+      Start-Sleep -Milliseconds 12
+     }
+    } finally {[DesktopNative]::mouse_event($up,0,0,0,[UIntPtr]::Zero)}
+    $previousClick=$null
    }else{
    if ($step.x -lt 0 -or $step.y -lt 0 -or $step.x -ge ($rect.Right-$rect.Left) -or $step.y -ge ($rect.Bottom-$rect.Top)) {throw 'Coordinates outside application window'}
    $point=[DesktopNative+POINT]::new($rect.Left+[int]$step.x,$rect.Top+[int]$step.y)
@@ -354,7 +621,10 @@ try {
    [void][DesktopNative]::SetCursorPos($point.X,$point.Y)
    Wait-DesktopIdle $proc 20
    $actual=[Windows.Forms.Cursor]::Position
-   if($actual.X -ne $point.X -or $actual.Y -ne $point.Y){throw 'Cursor clipped or moved; input cancelled'}
+   if([Math]::Abs($actual.X-$point.X) -gt 2 -or [Math]::Abs($actual.Y-$point.Y) -gt 2){
+    $clip=[DesktopNative+RECT]::new(); [void][DesktopNative]::GetClipCursor([ref]$clip)
+    throw "Cursor clipped or moved; expected=($($point.X),$($point.Y)) actual=($($actual.X),$($actual.Y)) clipRect=($($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom)); input cancelled"
+   }
    $down=2; $up=4; if($step.button -eq 'right'){$down=8;$up=16}
    $count=1; if($step.double){$count=2}
    for($j=0;$j -lt $count;$j++){[DesktopNative]::mouse_event($down,0,0,0,[UIntPtr]::Zero);[DesktopNative]::mouse_event($up,0,0,0,[UIntPtr]::Zero);if($j+1 -lt $count){Wait-DesktopIdle $proc 60}}
@@ -379,7 +649,7 @@ try {
    [Windows.Forms.SendKeys]::SendWait($escaped)
    '{"inputSent":true,"verified":false}'
   }
-  {$_ -in 'invoke','set_value'} {
+  {$_ -in 'invoke','set_value','click_control'} {
    if($exportControl){
     # Validate the dialog and target in the same traversal, under one desktop lock.
     $dialogs=@($all | Where-Object {$_.Cached.ClassName -eq '#32770' -and $_.Cached.IsEnabled})
@@ -419,12 +689,31 @@ try {
     @{verified=($actual -eq [string]$r.value);value=$actual} | ConvertTo-Json -Compress
    } else {
     $pat=$null
-    if($el.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$pat)) {$pat.Invoke()}
-    elseif($el.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pat)) {$pat.Select()}
-    elseif($el.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pat)) {$pat.Expand()}
-    elseif($el.Current.ClassName -eq 'Button'){$res=[IntPtr]::Zero;[void][DesktopNative]::SendMessageTimeout([IntPtr]$el.Current.NativeWindowHandle,245,[IntPtr]::Zero,$null,2,2000,[ref]$res)}
+    if($r.action -ne 'click_control' -and $el.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$pat)) {$pat.Invoke(); '{"inputSent":true,"verified":false,"method":"uia_invoke"}'}
+    elseif($r.action -ne 'click_control' -and $el.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pat)) {$pat.Select(); '{"inputSent":true,"verified":false,"method":"uia_select"}'}
+    elseif($r.action -ne 'click_control' -and $el.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pat)) {$pat.Expand(); '{"inputSent":true,"verified":false,"method":"uia_expand"}'}
+    elseif($r.action -ne 'click_control' -and $el.Current.ClassName -eq 'Button'){$res=[IntPtr]::Zero;[void][DesktopNative]::SendMessageTimeout([IntPtr]$el.Current.NativeWindowHandle,245,[IntPtr]::Zero,$null,2,2000,[ref]$res); '{"inputSent":true,"verified":false,"method":"bm_click"}'}
+    elseif(!$exportControl) {
+     $br=$live.BoundingRectangle
+     if($br.IsEmpty -or $br.Width -le 0 -or $br.Height -le 0){throw 'Control has empty bounding rectangle'}
+     $pt=[DesktopNative+POINT]::new([int][Math]::Round($br.Left+$br.Width/2),[int][Math]::Round($br.Top+$br.Height/2))
+     $hitHwnd=[DesktopNative]::WindowFromPoint($pt)
+     [uint32]$ptPid=0; [void][DesktopNative]::GetWindowThreadProcessId($hitHwnd,[ref]$ptPid)
+     if($ptPid -ne $proc.Id){throw "Control click point ($($pt.X),$($pt.Y)) is occluded by another application"}
+     $hitRoot=[DesktopNative]::GetAncestor($hitHwnd,2)
+     $fgRoot=[DesktopNative]::GetAncestor([DesktopNative]::GetForegroundWindow(),2)
+     if($hitRoot -ne $fgRoot -or ![DesktopNative]::IsWindowEnabled($hitRoot)){throw 'Control is behind a modal dialog or disabled window; inspect before continuing'}
+     [void][DesktopNative]::SetCursorPos($pt.X,$pt.Y); Wait-DesktopIdle $proc 20
+     $actual=[Windows.Forms.Cursor]::Position
+     if([Math]::Abs($actual.X-$pt.X) -gt 2 -or [Math]::Abs($actual.Y-$pt.Y) -gt 2){
+      $clip=[DesktopNative+RECT]::new(); [void][DesktopNative]::GetClipCursor([ref]$clip)
+      throw "Cursor clipped or moved; expected=($($pt.X),$($pt.Y)) actual=($($actual.X),$($actual.Y)) clipRect=($($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom)); input cancelled"
+     }
+     [DesktopNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [DesktopNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+     Wait-DesktopIdle $proc 60 200
+     @{inputSent=$true;verified=$false;method='bounding_rect_click';x=$pt.X;y=$pt.Y} | ConvertTo-Json -Compress
+    }
     else {throw 'Control has no supported invoke pattern; use screenshot coordinates.'}
-    '{"inputSent":true,"verified":false}'
    }
   }
   {$_ -in 'menus','menu'} {

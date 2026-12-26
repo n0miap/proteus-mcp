@@ -35,6 +35,30 @@ export async function allowed(file: string): Promise<string> {
   if (!roots) throw new Error('No existing allowedRoots directories; check configuration');
   throw new Error('Path is outside allowedRoots (including symlink resolution)');
 }
+export async function allowedDir(targetDir: string): Promise<string> {
+  if (!path.isAbsolute(targetDir)) throw new Error('Absolute path required');
+  const pending: string[] = [];
+  let cur = path.resolve(targetDir);
+  while (true) {
+    try {
+      const realParent = await allowed(cur);
+      return pending.length ? path.join(realParent, ...pending.reverse()) : realParent;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      // Reject dangling symlinks (realpath throws ENOENT on broken links, lstat succeeds).
+      try {
+        const st = await fs.lstat(cur);
+        if (st.isSymbolicLink()) throw new Error('Dangling symbolic link is outside allowedRoots');
+      } catch (le) {
+        if ((le as NodeJS.ErrnoException).code !== 'ENOENT') throw le;
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) throw new Error('Path is outside allowedRoots');
+      pending.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
 export const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 export const id = () => randomUUID();
 export const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));

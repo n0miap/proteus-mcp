@@ -92,3 +92,12 @@ test('native DPI initialization runs before coordinate queries', async () => {
   assert.equal(r.dpiAware, true);
   assert.ok(r.width > 0 && r.height > 0);
 });
+test('ScanCanvas detects odd-row 1px IC box, wire scan, yellow dot and ignores >200px gray block', async () => {
+  const r = await desktop('scan_probe');
+  assert.equal(r.icBoxes.length, 1);
+  assert.equal(r.icBoxes[0].x, 10);
+  assert.equal(r.icBoxes[0].y, 11);
+  assert.deepEqual(r.wires.verticalScans['60'], [25]);
+  assert.equal(r.logicDots.yellowContention, 1);
+  assert.equal(r.logicDots.grayHiZ, 0);
+});

@@ -1,10 +1,21 @@
 import fs, { constants as fsConstants } from 'node:fs/promises';
 import path from 'node:path';
-import { allowed, config, launch, record, hash, id, delay, ARTIFACTS } from './common.js';
+import {
+  allowed,
+  allowedDir,
+  config,
+  launch,
+  record,
+  hash,
+  id,
+  delay,
+  ARTIFACTS,
+} from './common.js';
 import {
   desktop,
   inspect,
   screenshot,
+  keys,
   Control,
   Inspection,
   batch,
@@ -404,7 +415,11 @@ export async function setFirmware(
   projects.set(s.pid, project);
   return { ...result, receipt };
 }
-export async function simulation(action: 'start' | 'pause' | 'stop' | 'status', pid?: number) {
+export async function simulation(
+  action: 'start' | 'pause' | 'stop' | 'status',
+  pid?: number,
+  returnImage = true,
+) {
   let s = await inspect(pid, 'dialogs');
   noDialog(s);
   let m = await menus(s.pid);
@@ -435,13 +450,13 @@ export async function simulation(action: 'start' | 'pause' | 'stop' | 'status', 
         : action === 'pause'
           ? 'paused'
           : 'stopped';
-  const shot = await screenshot(s.pid);
+  const shot = returnImage ? await screenshot(s.pid) : undefined;
   const result = {
     action,
     state,
     verified: state !== 'unknown' && state === expected,
     pid: s.pid,
-    screenshot: shot,
+    ...(shot ? { screenshot: shot } : { returnImage: false }),
     controls: s.controls.filter(
       (c) => c.class === '#32770' || /error|错误|warning|警告/i.test(c.name || ''),
     ),
@@ -485,8 +500,20 @@ export async function openProteus(file: string) {
   }
   return { file, pid, verified: false, note: 'Project launch requested; inspect UI for dialogs.' };
 }
-export async function saveProject(file: string, pid?: number) {
+export function isSandboxProject(file: string): boolean {
+  const base = path.basename(file);
+  if (/_ai_(exp|sandbox|[a-z0-9-]+)_\d{8}-\d{6}\.(pdsprj|dsn)$/i.test(base)) return true;
+  if (/_ai_(exp|sandbox)_|_sandbox_/i.test(base)) return true;
+  const parts = path.resolve(file).split(path.sep);
+  return parts.some((p) => /^(ai_sandbox|sandbox|ai_exp)$/i.test(p));
+}
+export async function saveProject(file: string, pid?: number, allowOriginal = false) {
   file = await allowed(file);
+  if (!isSandboxProject(file) && !allowOriginal) {
+    throw new Error(
+      'Refusing to overwrite original project directly; work on a clone/sandbox (*_ai_exp_* or *_ai_sandbox_*) and use proteus_promote_clone, or pass allowOriginal: true after explicit user confirmation',
+    );
+  }
   const s = await inspect(pid);
   noDialog(s);
   if (projects.get(s.pid) !== file)
@@ -517,14 +544,238 @@ export async function saveProject(file: string, pid?: number) {
       : 'Save requested; file timestamp unchanged or dialog present',
   };
 }
-export async function logs(pid?: number) {
-  const s = await inspect(pid);
+export async function proteusMenu(
+  pid: number | undefined,
+  action: 'list' | 'invoke',
+  query?: string,
+  command?: number,
+) {
+  const all = await menus(pid);
+  const normalized = all.map((m) => ({
+    ...m,
+    name: cleanMenuName(m.name),
+    path: cleanMenuName(m.path),
+  }));
+  if (action === 'list') {
+    const q = query?.trim().toLowerCase();
+    const filtered = q
+      ? normalized.filter(
+          (m) => m.name.toLowerCase().includes(q) || m.path.toLowerCase().includes(q),
+        )
+      : normalized.filter((m) => m.enabled);
+    return { count: filtered.length, items: filtered };
+  }
+  let matches: Menu[];
+  if (command !== undefined) {
+    matches = normalized.filter((m) => m.command === command && m.enabled);
+  } else if (query?.trim()) {
+    const q = query.trim().toLowerCase();
+    matches = normalized.filter(
+      (m) =>
+        m.enabled &&
+        (m.path.toLowerCase() === q || m.name.toLowerCase() === q),
+    );
+    if (!matches.length) {
+      matches = normalized.filter(
+        (m) =>
+          m.enabled &&
+          (m.path.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)),
+      );
+    }
+  } else {
+    throw new Error('Provide either command or query to invoke a Proteus menu item');
+  }
+  if (matches.length !== 1) {
+    throw new Error(
+      `Menu selector matched ${matches.length} enabled items: ${matches
+        .slice(0, 8)
+        .map((m) => `${m.path} (${m.command})`)
+        .join(', ')}`,
+    );
+  }
+  const selected = matches[0];
+  if (/Save Project|Save As|Close Project|Exit|保存工程|另存为|退出/i.test(selected.path)) {
+    throw new Error(
+      `Refusing to invoke "${selected.path}" via proteus_menu; use proteus_save_project (which enforces sandbox guard and .bak backup)`,
+    );
+  }
+  const dlgState = await inspect(pid, 'dialogs');
+  noDialog(dlgState);
+  await desktop('menu', { pid: dlgState.pid, command: selected.command });
+  return { invoked: true, path: selected.path, name: selected.name, command: selected.command };
+}
+export async function logs(pid?: number, openSimLog = false) {
+  if (!openSimLog) {
+    const s = await inspect(pid);
+    return {
+      pid: s.pid,
+      source: 'accessible_window_text',
+      complete: false,
+      lines: s.controls.map((c) => c.value || c.name).filter(Boolean),
+      note: 'Pass openSimLog: true to open and read the Proteus Simulation Log dialog directly.',
+    };
+  }
+  const initial = await inspect(pid, 'dialogs');
+  noDialog(initial);
+  const targetPid = initial.pid;
+  const all = await menus(targetPid);
+  const simLogMenu = all.find(
+    (m) => m.enabled && /Simulation Log|仿真日志/i.test(cleanMenuName(m.path)),
+  );
+  if (!simLogMenu) {
+    throw new Error('Simulation Log menu item not found or disabled (run simulation first)');
+  }
+  await desktop('menu', { pid: targetPid, command: simLogMenu.command });
+  const opened = await pollState(
+    () => inspect(targetPid, 'dialogs'),
+    (s) => s.controls.some((c) => c.enabled && c.class === '#32770'),
+    1500,
+    60,
+  );
+  if (!opened.matched) {
+    return {
+      pid: targetPid,
+      source: 'simulation_log_dialog',
+      complete: false,
+      lineCount: 0,
+      errorCount: 0,
+      warningCount: 0,
+      errors: [],
+      warnings: [],
+      lines: [],
+      note: 'Simulation Log dialog did not open within 1500ms',
+    };
+  }
+  const dlgWin = opened.value.controls.find((c) => c.enabled && c.class === '#32770')!;
+  const full = await inspect(targetPid);
+  const insideDlg = full.controls.filter(
+    (c) =>
+      c.x >= dlgWin.x &&
+      c.y >= dlgWin.y &&
+      c.x + c.width <= dlgWin.x + dlgWin.width + 2 &&
+      c.y + c.height <= dlgWin.y + dlgWin.height + 2 &&
+      c.type !== 'ControlType.Button' &&
+      c.type !== 'ControlType.TitleBar' &&
+      c.type !== 'ControlType.MenuItem',
+  );
+  const rawLines = insideDlg
+    .map((c) => (c.value || c.name || '').trim())
+    .filter((line) => line.length > 0 && !/^(OK|Cancel|Close|Help|Clear|Save)$/i.test(line));
+  const uniqueLines = [...new Set(rawLines)];
+  await keys('{ESC}', targetPid).catch(() => {});
+  const errors = uniqueLines.filter((l) => /\b(error|fatal|failed|contention)\b/i.test(l));
+  const warnings = uniqueLines.filter((l) => /\b(warn|warning|floating|unconnected)\b/i.test(l));
   return {
+    pid: targetPid,
+    source: 'simulation_log_dialog',
+    complete: true,
+    dialogTitle: dlgWin.name,
+    lineCount: uniqueLines.length,
+    errorCount: errors.length,
+    warningCount: warnings.length,
+    errors,
+    warnings,
+    lines: uniqueLines.slice(0, 120),
+  };
+}
+export async function labelWires(
+  snapshotId: string,
+  items: { x: number; y: number; label: string }[],
+  settleMs = 80,
+) {
+  if (!items.length || items.length > 30) throw new Error('Expected 1..30 wire labels');
+  const s = snapshotTarget(snapshotId);
+  noDialog(await inspect(s.pid, 'dialogs'));
+  await desktop('click_control', {
     pid: s.pid,
-    source: 'accessible_window_text',
-    complete: false,
-    lines: s.controls.map((c) => c.value || c.name).filter(Boolean),
-    note: 'Custom rendered simulation log may require opening it and taking a screenshot.',
+    name: 'Wire Label Mode',
+    automationId: 'Item 4099',
+  });
+  const results: { x: number; y: number; label: string; applied: boolean; error?: string }[] = [];
+  for (const item of items) {
+    try {
+      const clickRes = await desktop('click', {
+        pid: s.pid,
+        x: item.x,
+        y: item.y,
+        button: 'left',
+        double: false,
+        expectedX: s.bounds.x,
+        expectedY: s.bounds.y,
+        expectedWidth: s.bounds.width,
+        expectedHeight: s.bounds.height,
+      });
+      if (!clickRes?.inputSent || clickRes?.partial || clickRes?.failure) {
+        results.push({
+          ...item,
+          applied: false,
+          error: clickRes?.failure || 'Click input failed',
+        });
+        break;
+      }
+      const opened = await pollState(
+        () => inspect(s.pid, 'dialogs'),
+        (d) => d.controls.some((c) => c.class === '#32770' && c.enabled),
+        1200,
+        40,
+      );
+      const labelDlg = opened.value.controls.find((c) => c.class === '#32770' && c.enabled);
+      if (!opened.matched || !labelDlg) {
+        results.push({
+          ...item,
+          applied: false,
+          error: 'Edit Wire Label dialog did not open (missed wire?)',
+        });
+        continue;
+      }
+      if (!/Wire Label|Label|标号/i.test(labelDlg.name || '')) {
+        results.push({
+          ...item,
+          applied: false,
+          error: `Unexpected dialog "${labelDlg.name}" instead of Edit Wire Label`,
+        });
+        await keys('{ESC}', s.pid).catch(() => {});
+        break;
+      }
+      await desktop('text', { pid: s.pid, text: item.label });
+      await keys('{ENTER}', s.pid);
+      const closed = await pollState(
+        () => inspect(s.pid, 'dialogs'),
+        (d) => dialogsClosed(d),
+        1000,
+        40,
+      );
+      if (!closed.matched) {
+        await keys('{ESC}', s.pid).catch(() => {});
+        results.push({
+          ...item,
+          applied: false,
+          error: 'Edit Wire Label dialog did not close after Enter',
+        });
+        break;
+      }
+      if (settleMs > 0) await delay(settleMs);
+      results.push({ ...item, applied: true });
+    } catch (e) {
+      results.push({
+        ...item,
+        applied: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+      await keys('{ESC}', s.pid).catch(() => {});
+      break;
+    }
+  }
+  await desktop('click_control', {
+    pid: s.pid,
+    name: 'Selection Mode',
+    automationId: 'Item 4096',
+  }).catch(() => {});
+  return {
+    snapshotId,
+    labeled: results.filter((r) => r.applied).length,
+    total: items.length,
+    results,
   };
 }
 
@@ -638,22 +889,83 @@ function formatTimestamp(d = new Date()) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
 
-export async function cloneProject(file: string, suffix = 'ai_exp', openAfter = false) {
+export async function cloneProject(
+  file: string,
+  suffix = 'ai_exp',
+  openAfter = false,
+  destDir?: string,
+  mode: 'full' | 'module' = 'full',
+) {
   file = await allowed(file);
   if (!/\.(pdsprj|dsn)$/i.test(file)) throw new Error('Expected .pdsprj or .dsn project file');
-  if (!/^[a-zA-Z0-9_-]{1,32}$/.test(suffix))
+  const effectiveSuffix = mode === 'module' && suffix === 'ai_exp' ? 'ai_sandbox' : suffix;
+  if (!/^[a-zA-Z0-9_-]{1,32}$/.test(effectiveSuffix))
     throw new Error('Invalid suffix; use 1..32 alphanumeric, underscore, or hyphen characters');
   const ext = path.extname(file);
   const base = path.basename(file, ext);
-  const dest = path.join(path.dirname(file), `${base}_${suffix}_${formatTimestamp()}${ext}`);
+  let targetDir = path.dirname(file);
+  if (destDir) {
+    targetDir = await allowedDir(destDir);
+    await fs.mkdir(targetDir, { recursive: true });
+  }
+  const dest = path.join(targetDir, `${base}_${effectiveSuffix}_${formatTimestamp()}${ext}`);
   await fs.copyFile(file, dest, fsConstants.COPYFILE_EXCL);
-  if (!openAfter) return { source: file, clone: dest };
+  if (!openAfter) return { source: file, clone: dest, mode };
   const opened = await openProteus(dest);
-  return { source: file, clone: dest, opened };
+  return { source: file, clone: dest, mode, opened };
+}
+
+export async function promoteClone(cloneFile: string, targetFile: string) {
+  cloneFile = await allowed(cloneFile);
+  if (!/\.(pdsprj|dsn)$/i.test(cloneFile)) throw new Error('Expected .pdsprj or .dsn clone file');
+  if (!isSandboxProject(cloneFile)) {
+    throw new Error(
+      'Source file is not recognized as a clone/sandbox (*_ai_exp_* or *_ai_sandbox_*)',
+    );
+  }
+  if (!path.isAbsolute(targetFile) || !/\.(pdsprj|dsn)$/i.test(targetFile))
+    throw new Error('Expected absolute .pdsprj or .dsn target file');
+  const targetParent = await allowedDir(path.dirname(targetFile));
+  await fs.mkdir(targetParent, { recursive: true });
+  let resolvedTarget = path.join(targetParent, path.basename(targetFile));
+  let targetExists = false;
+  try {
+    const st = await fs.lstat(resolvedTarget);
+    if (st.isSymbolicLink()) {
+      throw new Error('Refusing to promote onto a symbolic link target');
+    }
+    resolvedTarget = await allowed(resolvedTarget);
+    targetExists = true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  if (path.resolve(cloneFile).toLowerCase() === path.resolve(resolvedTarget).toLowerCase()) {
+    throw new Error('cloneFile and targetFile must be different paths');
+  }
+  let backup: string | null = null;
+  if (targetExists) {
+    backup = `${resolvedTarget}.bak.${formatTimestamp()}.${id().slice(0, 8)}`;
+    await fs.copyFile(resolvedTarget, backup);
+  }
+  await fs.copyFile(cloneFile, resolvedTarget);
+  const [cloneBuf, targetBuf] = await Promise.all([
+    fs.readFile(cloneFile),
+    fs.readFile(resolvedTarget),
+  ]);
+  const cloneSha256 = hash(cloneBuf);
+  const targetSha256 = hash(targetBuf);
+  return {
+    cloneFile,
+    targetFile: resolvedTarget,
+    backup,
+    cloneSha256,
+    targetSha256,
+    verified: cloneSha256 === targetSha256,
+  };
 }
 
 export function assertSweepAllowed(projectFile: string, allowOriginal = false) {
-  if (!allowOriginal && !/_ai_exp_/i.test(path.basename(projectFile))) {
+  if (!allowOriginal && !isSandboxProject(projectFile)) {
     throw new Error(
       'Refusing to run parameter sweep on original project; call proteus_clone_project first or pass allowOriginal: true after user confirmation',
     );
@@ -684,7 +996,7 @@ export async function parameterSweep(opts: SweepOptions) {
   const before = await inspect(opts.pid, 'dialogs');
   if (!(before.title ?? '').includes(path.basename(projectFile, path.extname(projectFile))))
     throw new Error('Active Proteus window does not match projectFile');
-  const stopped = await simulation('stop', before.pid);
+  const stopped = await simulation('stop', before.pid, false);
   const activePid = stopped.pid;
 
   const initialProps = await readComponentProperties(opts.reference, activePid);
@@ -713,10 +1025,10 @@ export async function parameterSweep(opts: SweepOptions) {
     for (let i = 0; i < opts.values.length; i++) {
       const value = opts.values[i];
       await setComponentProperties(opts.reference, { [resolvedLabel]: value }, activePid);
-      const started = await simulation('start', activePid);
+      const started = await simulation('start', activePid, false);
       await delay(settleMs);
       const shot = await screenshot(activePid, false, captureMode);
-      await simulation('stop', activePid);
+      await simulation('stop', activePid, false);
       steps.push({
         index: i,
         value,
@@ -728,7 +1040,7 @@ export async function parameterSweep(opts: SweepOptions) {
     }
   } finally {
     if (opts.restoreOriginal !== false) {
-      await simulation('stop', activePid).catch(() => {});
+      await simulation('stop', activePid, false).catch(() => {});
       try {
         await setComponentProperties(opts.reference, { [resolvedLabel]: originalValue }, activePid);
         restored = true;

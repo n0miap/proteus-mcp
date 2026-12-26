@@ -98,51 +98,166 @@ export const inspect = (
     if (!pid || !(err instanceof Error) || !err.message.startsWith('STALE_UIA:')) throw err;
     return desktop('inspect', { pid, scope });
   });
+const SNAPSHOT_TTL_MS = 300000;
+const MAX_SCREENSHOTS = 40;
+export type CropRect = { x: number; y: number; width: number; height: number };
+export const PROTEUS_KEY_MAP = {
+  escape: '{ESC}',
+  enter: '{ENTER}',
+  tab: '{TAB}',
+  delete: '{DEL}',
+  backspace: '{BS}',
+  space: ' ',
+  undo: '^z',
+  redo: '^y',
+  copy: '^c',
+  paste: '^v',
+  cut: '^x',
+  select_all: '^a',
+  find_component: 'e',
+  save: '^s',
+  rotate_cw: '{SUBTRACT}',
+  rotate_ccw: '{ADD}',
+  mirror_x: '^m',
+  zoom_fit: '{F8}',
+  zoom_in: '{F6}',
+  zoom_out: '{F7}',
+  center_cursor: '{F5}',
+  pat: 'a',
+  toggle_grid: 'g',
+  redraw: 'r',
+  run_sim: '{F12}',
+  pause_sim: '{BREAK}',
+  stop_sim: '+{BREAK}',
+  up: '{UP}',
+  down: '{DOWN}',
+  left: '{LEFT}',
+  right: '{RIGHT}',
+} as const;
+export type ProteusKey = keyof typeof PROTEUS_KEY_MAP;
+async function pruneOldScreenshots() {
+  try {
+    const entries = (await fs.readdir(ARTIFACTS))
+      .filter((f) => /^screen-[0-9a-f-]+\.png$/i.test(f))
+      .map((f) => path.join(ARTIFACTS, f));
+    if (entries.length <= MAX_SCREENSHOTS) return;
+    const withStat = await Promise.all(
+      entries.map(async (p) => ({ p, m: (await fs.stat(p).catch(() => null))?.mtimeMs ?? 0 })),
+    );
+    withStat.sort((a, b) => b.m - a.m);
+    await Promise.all(withStat.slice(MAX_SCREENSHOTS).map((x) => fs.unlink(x.p).catch(() => {})));
+  } catch {
+    // Best-effort artifact hygiene
+  }
+}
 const snapshots = new Map<
   string,
   { pid: number; title: string; bounds: Inspection['bounds']; time: number; path: string }
 >();
+function registerSnapshot(
+  pid: number,
+  title: string,
+  bounds: Inspection['bounds'],
+  shotPath = '',
+) {
+  const snapshotId = id();
+  const now = Date.now();
+  for (const [key, old] of snapshots) if (now - old.time > SNAPSHOT_TTL_MS) snapshots.delete(key);
+  snapshots.set(snapshotId, { pid, title, bounds, time: now, path: shotPath });
+  return snapshotId;
+}
 export function snapshotTarget(snapshotId: string) {
   const s = snapshots.get(snapshotId);
-  if (!s || Date.now() - s.time > 60000) throw new Error('Screenshot expired; capture again');
+  if (!s || Date.now() - s.time > SNAPSHOT_TTL_MS)
+    throw new Error('Screenshot expired; capture again or call proteus_scan_canvas');
   return s;
 }
 export async function screenshot(
   pid?: number,
   maximize = false,
   captureMode: 'screen' | 'window' = 'window',
+  crop?: CropRect,
+  returnImage = true,
 ) {
-  const snapshotId = id();
-  const output = path.join(ARTIFACTS, `screen-${snapshotId}.png`);
-  const r = await desktop('screenshot', { pid, output, maximize, captureMode });
-  const now = Date.now();
-  for (const [key, old] of snapshots) if (now - old.time > 60000) snapshots.delete(key);
-  snapshots.set(snapshotId, {
-    pid: r.pid,
-    title: r.title,
-    bounds: r.bounds,
-    time: now,
-    path: output,
+  const output = path.join(ARTIFACTS, `screen-${id()}.png`);
+  const r = await desktop('screenshot', { pid, output, maximize, captureMode, crop });
+  const snapshotId = registerSnapshot(r.pid, r.title, r.bounds, output);
+  void pruneOldScreenshots();
+  return { ...r, snapshotId, returnImage };
+}
+export type ScanCanvasOptions = {
+  pid?: number;
+  region?: CropRect;
+  scanX?: number[];
+  scanY?: number[];
+  icBoxes?: boolean;
+  logicDots?: boolean;
+  captureMode?: 'screen' | 'window';
+  returnImage?: boolean;
+};
+export async function scanCanvas(opts: ScanCanvasOptions = {}) {
+  const output = opts.returnImage ? path.join(ARTIFACTS, `screen-${id()}.png`) : undefined;
+  const r = await desktop('scan_canvas', {
+    pid: opts.pid,
+    region: opts.region,
+    scanX: opts.scanX,
+    scanY: opts.scanY,
+    icBoxes: opts.icBoxes ?? true,
+    logicDots: opts.logicDots ?? true,
+    captureMode: opts.captureMode ?? 'window',
+    output,
   });
-  return { ...r, snapshotId };
+  const snapshotId = registerSnapshot(r.pid, r.title, r.bounds, output ?? '');
+  if (output) void pruneOldScreenshots();
+  return { ...r, snapshotId, returnImage: Boolean(opts.returnImage) };
 }
 export type BatchAction =
   | { kind: 'click'; x: number; y: number; button?: 'left' | 'right'; double?: boolean }
+  | {
+      kind: 'drag';
+      x: number;
+      y: number;
+      toX: number;
+      toY: number;
+      button?: 'left' | 'right';
+      steps?: number;
+    }
+  | { kind: 'key'; keys: string }
+  | { kind: 'type'; text: string }
+  | { kind: 'wait'; ms: number }
   | { kind: 'escape' };
+function checkPoint(x: number, y: number, bounds: Inspection['bounds']) {
+  if (
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    x < 0 ||
+    y < 0 ||
+    x >= bounds.width ||
+    y >= bounds.height
+  )
+    throw new Error('Coordinates outside application window');
+}
 export function validateBatch(actions: BatchAction[], bounds: Inspection['bounds']) {
   if (!actions.length || actions.length > 40) throw new Error('Expected 1..40 actions');
   for (const a of actions) {
     if (a.kind === 'escape') continue;
-    if (
-      a.kind !== 'click' ||
-      !Number.isInteger(a.x) ||
-      !Number.isInteger(a.y) ||
-      a.x < 0 ||
-      a.y < 0 ||
-      a.x >= bounds.width ||
-      a.y >= bounds.height
-    )
-      throw new Error('Coordinates outside application window');
+    if (a.kind === 'click') {
+      checkPoint(a.x, a.y, bounds);
+    } else if (a.kind === 'drag') {
+      checkPoint(a.x, a.y, bounds);
+      checkPoint(a.toX, a.toY, bounds);
+      if (a.steps !== undefined && (!Number.isInteger(a.steps) || a.steps < 2 || a.steps > 25))
+        throw new Error('Invalid drag steps (2..25)');
+    } else if (a.kind === 'wait') {
+      if (!Number.isInteger(a.ms) || a.ms < 10 || a.ms > 3000)
+        throw new Error('Invalid wait ms (10..3000)');
+    } else if (a.kind === 'key') {
+      if (!a.keys || typeof a.keys !== 'string') throw new Error('Invalid key sequence');
+    } else if (a.kind === 'type') {
+      if (typeof a.text !== 'string' || a.text.length > 512) throw new Error('Invalid type text');
+    } else {
+      throw new Error('Unknown batch action kind');
+    }
   }
 }
 export async function batch(
@@ -150,27 +265,32 @@ export async function batch(
   actions: BatchAction[],
   settleMs = 60,
   preview = false,
+  opts: { returnImage?: boolean; allowDialog?: boolean } = {},
 ) {
   const s = snapshotTarget(snapshotId);
   validateBatch(actions, s.bounds);
   if (!Number.isInteger(settleMs) || settleMs < 20 || settleMs > 1000)
     throw new Error('Invalid settleMs');
   if (preview) return { inputSent: false, preview: true, actions };
-  snapshots.delete(snapshotId);
   const result = await desktop('batch', {
     pid: s.pid,
     actions,
     settleMs,
+    allowDialog: Boolean(opts.allowDialog),
     expectedX: s.bounds.x,
     expectedY: s.bounds.y,
     expectedWidth: s.bounds.width,
     expectedHeight: s.bounds.height,
   });
+  if (!result.partial) s.time = Date.now();
+  if (opts.returnImage === false) {
+    return { ...result, snapshotId, returnImage: false };
+  }
   // A partial sequence must never be retried automatically.
   try {
-    return { ...result, screenshot: await screenshot(s.pid) };
+    return { ...result, snapshotId, screenshot: await screenshot(s.pid) };
   } catch (e) {
-    return { ...result, captureError: String(e) };
+    return { ...result, snapshotId, captureError: String(e) };
   }
 }
 export async function click(
@@ -182,7 +302,6 @@ export async function click(
   inspectAfter = false,
 ) {
   const s = snapshotTarget(snapshotId);
-  snapshots.delete(snapshotId);
   const result = await desktop('click', {
     pid: s.pid,
     x,
@@ -194,8 +313,9 @@ export async function click(
     expectedWidth: s.bounds.width,
     expectedHeight: s.bounds.height,
   });
-  if (!inspectAfter) return result;
-  return { ...result, after: await inspect(s.pid) };
+  if (!result.partial) s.time = Date.now();
+  if (!inspectAfter) return { ...result, snapshotId };
+  return { ...result, snapshotId, after: await inspect(s.pid) };
 }
 export const keys = (keys: string, pid?: number) => desktop('keys', { keys, pid });
 export const selector = (c: Control) => ({

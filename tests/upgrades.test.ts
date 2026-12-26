@@ -2,11 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ROOT } from '../src/common.js';
+import { ROOT, allowedDir } from '../src/common.js';
 import {
   stateFromMenus,
   listComponentProperties,
   cloneProject,
+  promoteClone,
+  isSandboxProject,
   validateFirmwareFile,
   assertSweepAllowed,
 } from '../src/proteus.js';
@@ -221,5 +223,43 @@ test('assertSweepAllowed protects original projects unless explicitly overridden
   assert.doesNotThrow(() =>
     assertSweepAllowed('C:/Projects/lab1_ai_exp_20261226-200000.pdsprj', false),
   );
+  assert.doesNotThrow(() =>
+    assertSweepAllowed('C:/Projects/lab1_ai_sandbox_20261226-200000.pdsprj', false),
+  );
   assert.doesNotThrow(() => assertSweepAllowed('C:/Projects/lab1.pdsprj', true));
+});
+
+test('two-tier sandbox: cloneProject destDir/module mode, isSandboxProject, and promoteClone with backup', async () => {
+  await fs.mkdir(testRoot, { recursive: true });
+  const src = path.join(testRoot, 'main_cpu.pdsprj');
+  const subDir = path.join(testRoot, 'nested_sandbox');
+  await fs.writeFile(src, 'original-v1');
+  let modClone = '';
+  let backupPath = '';
+  try {
+    assert.equal(isSandboxProject(src), false);
+    const resolvedSub = await allowedDir(subDir);
+    assert.ok(resolvedSub.endsWith('nested_sandbox'));
+    await assert.rejects(allowedDir(path.join(ROOT, 'new_outside_dir')), /outside/);
+
+    const res = await cloneProject(src, 'ai_exp', false, subDir, 'module');
+    modClone = res.clone;
+    assert.equal(res.mode, 'module');
+    assert.match(path.basename(modClone), /^main_cpu_ai_sandbox_\d{8}-\d{6}\.pdsprj$/);
+    assert.equal(isSandboxProject(modClone), true);
+
+    await fs.writeFile(modClone, 'upgraded-v2');
+    await assert.rejects(promoteClone(src, modClone), /not recognized as a clone/);
+    const promoted = await promoteClone(modClone, src);
+    backupPath = promoted.backup ?? '';
+    assert.equal(promoted.verified, true);
+    assert.ok(backupPath.includes('.bak.'));
+    assert.equal(await fs.readFile(backupPath, 'utf8'), 'original-v1');
+    assert.equal(await fs.readFile(src, 'utf8'), 'upgraded-v2');
+  } finally {
+    await fs.unlink(src).catch(() => {});
+    if (modClone) await fs.unlink(modClone).catch(() => {});
+    if (backupPath) await fs.unlink(backupPath).catch(() => {});
+    await fs.rm(subDir, { recursive: true, force: true }).catch(() => {});
+  }
 });

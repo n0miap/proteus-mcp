@@ -37,6 +37,10 @@ for (const app of ['keil', 'proteus'])
           'proteus_verify_connections',
           'proteus_audit_circuit',
           'proteus_clone_project',
+          'proteus_promote_clone',
+          'proteus_scan_canvas',
+          'proteus_menu',
+          'proteus_label_wires',
           'proteus_read_component',
           'proteus_set_component_properties',
           'proteus_parameter_sweep',
@@ -48,6 +52,12 @@ for (const app of ['keil', 'proteus'])
         }
         const batchSchema = list.tools.find((t) => t.name === 'proteus_batch_actions')!;
         assert.equal((batchSchema.inputSchema.properties!.actions as any).maxItems, 40);
+        assert.equal((batchSchema.inputSchema.properties!.returnImage as any).default, false);
+        const keysSchema = list.tools.find((t) => t.name === 'proteus_keys')!;
+        const allowedKeys = (keysSchema.inputSchema.properties!.key as any).enum as string[];
+        for (const k of ['delete', 'undo', 'redo', 'pat', 'zoom_in', 'zoom_out', 'center_cursor']) {
+          assert.ok(allowedKeys.includes(k), `Missing key ${k}`);
+        }
         const bothFw = await client.callTool({
           name: 'proteus_set_firmware',
           arguments: {
