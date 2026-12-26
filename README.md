@@ -9,11 +9,12 @@ Windows stdio MCP server & concise Antigravity skill for **Proteus 8 Professiona
 ## Tiếng Việt — Tóm tắt nhanh
 
 - **Tập trung Proteus 8.17 tiếng Anh**: Đã đo kiểm thực tế menu (`&Tool/Netlist Compiler`, `&Debug/Run|Pause|Stop VSM Debugging`, `&File/&Save Project`), vùng canvas `LX_APPLN_OwnDC`, `PrintWindow` (`captureMode: "window"` mặc định), và khoảng cách label-input ở scaling **125% DPI**.
-- **Mở rộng v2.3 (Zero-Stutter Continuous Flow)**:
-  - `proteus_pipeline`: chạy liền mạch **1–25 bước** (`open_project` / `status` -> `view` -> `delete_items` -> `build_testbench` -> `draw_box` -> `audit_circuit` -> `sim_test` -> `read_logs` -> `save_project`) trong **1 lời gọi duy nhất** không khựng giữa chừng, kèm bộ đệm tọa độ thanh công cụ `ToolbarCache` (~6x nhanh hơn) và khởi chạy WMI thoát Windows Job Object.
-  - `proteus_scan_canvas`: quét RAM (~50ms, 0 PNG) nhận diện IC box, đầu chân pin (kể cả chân bubble đảo `inverted: true`), `gridPitchPx` số thực chống trôi hàng, đèn logic 4 màu, `LOGICSTATE=0` xanh đậm / `LOGICSTATE=1` đỏ, và đọc trực tiếp `probeValues`.
-  - `proteus_build_testbench`, `proteus_draw_box`, `proteus_replace_scattered_inputs`, `proteus_wire_bus_pins`, `proteus_connect_bus` (hỗ trợ `waypoints` bẻ góc & tự `{ESC}` chống khóa `ClipCursor`), `proteus_block_move`, `proteus_delete_items` (`double_right_click` & `drag_box`), `proteus_set_properties_at` (hỗ trợ `ComboBox` `Initial State = High` cho `LOGICTOGGLE` active-LOW!).
-  - `proteus_sim_test`, `proteus_truth_table`, `proteus_read_logs(openSimLog=true)` (đọc tab Simulation Log Proteus 8.17), `proteus_audit_circuit` (`focusRefs`, `compact`, `diffFromPrevious`), `proteus_clone_project` (`ai_exp/` / `ai_sandbox/`), `proteus_promote_clone`, `proteus_set_firmware`, `proteus_parameter_sweep`.
+- **Mở rộng v2.4 (Zero-Stutter Flow, IC-Level Audit Guard, QTool OCR & PAT)**:
+  - `proteus_pipeline`: chạy liền mạch **1–25 bước** (23 tool gồm cả `pat_label`) với bộ nhớ đệm `Selection Mode` nội bộ + `ToolbarCache` (~6.6× nhanh hơn) và khởi chạy WMI thoát Windows Job Object.
+  - `proteus_audit_circuit`: thêm **`isolatedByRef`** (gom chân hở theo từng IC), **`requiredNets`** (`{ref:"U2", nets:["BUS0..BUS7"]}`), **`ignoreIsolated`** (`"U1.D0..D3"`, `"U13.*"`), và **`saveBaseline` / `diffFromBaseline`** (`newIsolatedPins` / `resolvedIsolatedPins`) chống quên nối chân.
+  - `proteus_read_logs(openSimLog=true, titlePattern?)`: tìm cửa sổ Qt `QTool` (`Simulation Log`, `Memory Contents - U7`, `Watch Window`) qua `EnumWindows` + `PrintWindow` + **OCR offline Windows (~130ms, không đụng clipboard)**, tự parse bảng hex `memoryBytes` cho RAM/ROM.
+  - `proteus_pat_label` (phím `A`): gán nhãn bus tuần tự `NET=BUS#` trong **1 hộp thoại + 1 lượt click** (~9× nhanh hơn).
+  - `proteus_scan_canvas`, `proteus_build_testbench`, `proteus_draw_box`, `proteus_replace_scattered_inputs` (kèm `cleanupBoxes`), `proteus_wire_bus_pins`, `proteus_connect_bus` (`waypoints` + `{ESC}`), `proteus_block_move`, `proteus_delete_items`, `proteus_set_properties_at` (`ComboBox` `Initial State = High`), `proteus_sim_test`, `proteus_truth_table`, `proteus_clone_project`, `proteus_promote_clone`, `proteus_set_firmware`, `proteus_parameter_sweep`.
 - **Bảo vệ project**: Không xóa `.pdsprj`/`.bak.*`, luôn backup `.bak.*` trước khi lưu đè, mặc định chỉ truy cập `allowedRoots` trong `config.json`.
 - **Keil tùy chọn**: Mã nguồn `keil-mcp` vẫn được giữ nguyên trong `src/keil.ts` — chỉ cần bỏ `disabled: true` trong `mcp-config.example.json` nếu sau này cài Keil.
 
@@ -56,16 +57,16 @@ Copy `skill/SKILL.md` to `~/.gemini/config/skills/proteus-automation/SKILL.md` a
 
 ## Tools Overview
 
-### `proteus-mcp` (42 tools — v2.3)
+### `proteus-mcp` (43 tools — v2.4)
 
 | Category | Tools |
 | --- | --- |
 | Project & Safety | `proteus_installation_check`, `proteus_open_project`, `proteus_clone_project`, `proteus_promote_clone`, `proteus_save_project`, `proteus_status`, `proteus_setup_sheet` |
 | Capture & UI Control | `proteus_scan_canvas`, `proteus_view`, `proteus_inspect`, `proteus_screenshot`, `proteus_click`, `proteus_batch_actions`, `proteus_keys`, `proteus_type`, `proteus_control`, `proteus_menu` |
-| High-Speed Macros & Pipeline | `proteus_pipeline` (1–25 steps), `proteus_delete_items`, `proteus_place_terminals`, `proteus_place_components`, `proteus_label_wires`, `proteus_wire_bus_pins`, `proteus_connect_bus`, `proteus_block_move`, `proteus_draw_box`, `proteus_build_testbench`, `proteus_replace_scattered_inputs` |
+| High-Speed Macros & Pipeline | `proteus_pipeline` (1–25 steps, 23 tools), `proteus_delete_items`, `proteus_place_terminals`, `proteus_place_components`, `proteus_label_wires`, `proteus_pat_label`, `proteus_wire_bus_pins`, `proteus_connect_bus`, `proteus_block_move`, `proteus_draw_box`, `proteus_build_testbench`, `proteus_replace_scattered_inputs` |
 | Schematic & Wiring | `proteus_pick_devices`, `proteus_layout_rows`, `proteus_wire_verified`, `proteus_export_netlist`, `proteus_verify_connections` |
-| Component & Optimization | `proteus_open_component`, `proteus_read_component`, `proteus_set_component_properties`, `proteus_edit_properties_batch`, `proteus_set_properties_at`, `proteus_audit_circuit`, `proteus_parameter_sweep` |
-| Firmware & Simulation | `proteus_set_firmware` (`firmwareFile` or `buildId`), `proteus_simulation`, `proteus_sim_test`, `proteus_truth_table`, `proteus_read_logs` |
+| Component & Optimization | `proteus_open_component`, `proteus_read_component`, `proteus_set_component_properties`, `proteus_edit_properties_batch`, `proteus_set_properties_at`, `proteus_audit_circuit` (`isolatedByRef`, `requiredNets`, baseline), `proteus_parameter_sweep` |
+| Firmware & Simulation | `proteus_set_firmware` (`firmwareFile` or `buildId`), `proteus_simulation`, `proteus_sim_test`, `proteus_truth_table`, `proteus_read_logs` (`QTool` OCR) |
 
 ### `keil-mcp` (7 tools, optional)
 

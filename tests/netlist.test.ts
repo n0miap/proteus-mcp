@@ -236,3 +236,107 @@ R1,PS,1
   assert.equal(ws.summary.partCount, 4);
   assert.equal(ws.isolatedPins.length, 1);
 });
+
+test('v2.4 auditNetlist reports isolatedByRef, requiredNets (range-expanded), ignoreIsolated wildcards, and diff isolated regression', () => {
+  const prev = parseSdf(`*PARTLIST,3
+U1,CNT,74LS161
+U2,BUF,74LS245
+U13,ALU,74LS283
+
+*NETLIST,5
+BUS0,2
+U1,IO,Q0
+U2,IO,B0
+
+BUS1,2
+U1,IO,Q1
+U2,IO,B1
+
+N_D0,1
+U1,IO,D0
+
+N_D1,1
+U1,IO,D1
+
+N_ALU,1
+U13,IO,A0
+`);
+  // Regression: U2.B1 detached from BUS1 -> becomes isolated!
+  const curr = parseSdf(`*PARTLIST,3
+U1,CNT,74LS161
+U2,BUF,74LS245
+U13,ALU,74LS283
+
+*NETLIST,6
+BUS0,2
+U1,IO,Q0
+U2,IO,B0
+
+BUS1,1
+U1,IO,Q1
+
+N_B1,1
+U2,IO,B1
+
+N_D0,1
+U1,IO,D0
+
+N_D1,1
+U1,IO,D1
+
+N_ALU,1
+U13,IO,A0
+`);
+  const a = auditNetlist(curr, {
+    compact: true,
+    previous: prev,
+    ignoreIsolated: ['U1.D0..D1', 'U13.*'],
+    requiredNets: [{ ref: 'U2', nets: ['BUS0..BUS1'] }],
+  });
+  assert.equal(a.ok, false);
+  assert.deepEqual(a.isolatedByRef, { U1: ['Q1'], U2: ['B1'] });
+  assert.equal(a.summary.ignoredIsolatedPinCount, 3);
+  assert.equal(a.summary.missingRequiredNetCount, 1);
+  assert.deepEqual(a.missingRequiredNets, [
+    { ref: 'U2', net: 'BUS1', reason: 'ref_not_connected_to_net' },
+  ]);
+  assert.deepEqual(a.diff?.newIsolatedPins, ['U1.Q1', 'U2.B1']);
+  assert.deepEqual(a.diff?.resolvedIsolatedPins, []);
+  // When prev is audited with ignoreIsolated + requiredNets, everything is green
+  const clean = auditNetlist(prev, {
+    compact: true,
+    ignoreIsolated: ['U1.D0..D1', 'U13.*'],
+    requiredNets: [{ ref: 'U2', nets: ['BUS0..BUS1'] }],
+  });
+  assert.equal(clean.ok, true);
+  assert.deepEqual(clean.isolatedByRef, {});
+});
+
+test('v2.4 multi-digit shorthand, zero-padded, descending, and mismatched range expansion in auditNetlist', () => {
+  const parts = ['U1,CPU,TEST', 'U2,MEM,TEST'];
+  const nets: string[] = [];
+  for (let i = 0; i <= 15; i++) {
+    nets.push(`BUS${i},2\nU1,IO,P${i}\nU2,IO,P${i}`);
+  }
+  for (let i = 0; i <= 15; i++) {
+    nets.push(`ISO_D${i},1\nU1,IO,D${i}`);
+  }
+  nets.push(`ISO_PAD00,1\nU2,IO,Q00`, `ISO_PAD01,1\nU2,IO,Q01`);
+  const nl = parseSdf(`*PARTLIST,${parts.length}\n${parts.join('\n')}\n\n*NETLIST,${nets.length}\n${nets.join('\n\n')}\n`);
+  const okRes = auditNetlist(nl, {
+    compact: true,
+    requiredNets: [{ ref: 'U2', nets: ['BUS0..15', 'BUS15..0'] }],
+    ignoreIsolated: ['U1.D0..15', 'U2.Q00..Q01'],
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.summary.ignoredIsolatedPinCount, 18);
+  assert.equal(okRes.summary.missingRequiredNetCount, 0);
+  // Mismatched prefix must NOT expand
+  const badRes = auditNetlist(nl, {
+    compact: true,
+    requiredNets: [{ ref: 'U2', nets: ['BUS0..RAM7'] }],
+    ignoreIsolated: ['U1.D0..15', 'U2.Q00..Q01'],
+  });
+  assert.equal(badRes.ok, false);
+  assert.equal(badRes.missingRequiredNets?.[0].net, 'BUS0..RAM7');
+});

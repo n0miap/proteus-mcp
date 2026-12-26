@@ -41,6 +41,32 @@ public class DesktopNative {
  [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr h);
  [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+ public static IntPtr[] FindToolWindows(uint pid, string titleRegex, bool visibleOnly, IntPtr excludeHwnd) {
+  var list = new System.Collections.Generic.List<IntPtr>();
+  var re = new System.Text.RegularExpressions.Regex(titleRegex, System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+  var title = new StringBuilder(256);
+  WindowVisitor visit = delegate(IntPtr h, IntPtr unused) {
+   if (h == excludeHwnd) return true;
+   uint owner;
+   GetWindowThreadProcessId(h, out owner);
+   if (owner == pid && (!visibleOnly || IsWindowVisible(h))) {
+    title.Clear();
+    if (GetWindowText(h, title, title.Capacity) > 0) {
+     string t = title.ToString();
+     if (System.Text.RegularExpressions.Regex.IsMatch(t, @" - Proteus\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
+     if (re.IsMatch(t) && !System.Text.RegularExpressions.Regex.IsMatch(t, @"^(No|\d+)\s+Messages?$")) {
+      RECT r;
+      if (!visibleOnly || (GetWindowRect(h, out r) && (r.Right - r.Left) >= 80 && (r.Bottom - r.Top) >= 40)) {
+       list.Add(h);
+      }
+     }
+    }
+   }
+   return true;
+  };
+  EnumWindows(visit, IntPtr.Zero);
+  return list.ToArray();
+ }
  [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr h,int p);
  [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr h,int p);
@@ -540,6 +566,71 @@ if(!$dpiAware){try {$dpiAware=[DesktopNative]::SetProcessDPIAware()}catch{}}
 $dpiAware=[DesktopNative]::IsProcessDPIAware()
 if($Persistent -and $ParentPid -gt 0){[DesktopNative]::WatchParent($ParentPid)}
 $script:ToolbarCache=@{}
+function Ocr-BitmapRows([Drawing.Bitmap]$src,[string]$savePath='') {
+ Add-Type -AssemblyName System.Runtime.WindowsRuntime
+ $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+ $null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+ $null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime]
+ $null = [Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]
+ $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+ $awaitOp = {
+  param($op, $type)
+  $m = $asTaskGeneric.MakeGenericMethod($type)
+  $t = $m.Invoke($null, @($op))
+  if (-not $t.Wait(15000)) { throw 'Windows OCR operation timed out' }
+  $t.Result
+ }
+ $up = [Drawing.Bitmap]::new($src.Width * 2, $src.Height * 2)
+ $tmp = Join-Path $env:TEMP ('pmcp_ocr_' + [Guid]::NewGuid().ToString('N') + '.png')
+ try {
+  $g = [Drawing.Graphics]::FromImage($up)
+  try {
+   $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+   $g.DrawImage($src, 0, 0, $up.Width, $up.Height)
+  } finally { $g.Dispose() }
+  if ($savePath) { $src.Save($savePath, [Drawing.Imaging.ImageFormat]::Png) }
+  $up.Save($tmp, [Drawing.Imaging.ImageFormat]::Png)
+  $sf = & $awaitOp ([Windows.Storage.StorageFile]::GetFileFromPathAsync($tmp)) ([Windows.Storage.StorageFile])
+  $stream = & $awaitOp ($sf.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+  $sb = $null
+  try {
+   $dec = & $awaitOp ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+   $sb = & $awaitOp ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+   $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+   if ($null -eq $eng) { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US')) }
+   if ($null -eq $eng) { return @() }
+   $res = & $awaitOp ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
+  } finally {
+   if ($null -ne $sb) { $sb.Dispose() }
+   $stream.Dispose()
+  }
+  $words = [Collections.Generic.List[object]]::new()
+  foreach ($ln in $res.Lines) {
+   foreach ($w in $ln.Words) {
+    $words.Add([pscustomobject]@{ t = [string]$w.Text; x = [double]$w.BoundingRect.X; y = [double]($w.BoundingRect.Y + $w.BoundingRect.Height / 2) })
+   }
+  }
+  $rows = [Collections.Generic.List[object]]::new()
+  foreach ($w in ($words | Sort-Object y, x)) {
+   $hit = $null
+   foreach ($row in $rows) { if ([Math]::Abs($row.y - $w.y) -le 12) { $hit = $row; break } }
+   if ($null -ne $hit) { $hit.ws.Add($w) }
+   else {
+    $lst = [Collections.Generic.List[object]]::new(); $lst.Add($w)
+    $rows.Add([pscustomobject]@{ y = $w.y; ws = $lst })
+   }
+  }
+  $out = [Collections.Generic.List[string]]::new()
+  foreach ($row in $rows) {
+   $line = (($row.ws | Sort-Object x | ForEach-Object { $_.t }) -join ' ').Trim()
+   if ($line) { $out.Add($line) }
+  }
+  return @($out)
+ } finally {
+  $up.Dispose()
+  Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+ }
+}
 function Wait-DesktopIdle($proc,[int]$minimum,[int]$maximum=0) {
  $timer=[Diagnostics.Stopwatch]::StartNew()
  if($maximum -lt $minimum){$maximum=$minimum}
@@ -576,6 +667,19 @@ function Invoke-DesktopRequest($r) {
   @{waitMs=[DesktopNative]::ClickGuardMs($r.x,$r.y,$r.button,$r.previousX,$r.previousY,$r.previousButton,$r.elapsed,$r.width,$r.height,$r.doubleTime)}|ConvertTo-Json -Compress;return
  }
 
+if($r.action -eq 'ocr_probe'){
+ $bmp=[Drawing.Bitmap]::new(360,60)
+ $g=[Drawing.Graphics]::FromImage($bmp)
+ try {
+  $g.Clear([Drawing.Color]::White)
+  $font=[Drawing.Font]::new('Consolas',14)
+  $br=[Drawing.SolidBrush]::new([Drawing.Color]::Black)
+  try { $g.DrawString('Logic contention on BUS0',$font,$br,10,16) } finally { $br.Dispose(); $font.Dispose() }
+  $lines=@(Ocr-BitmapRows $bmp '')
+  @{lines=$lines;count=$lines.Count} | ConvertTo-Json -Depth 4 -Compress
+ } finally { $g.Dispose(); $bmp.Dispose() }
+ return
+}
 if($r.action -eq 'black_probe'){
  $bmp=[Drawing.Bitmap]::new(32,32)
  try{$black=[DesktopNative]::IsBlack($bmp);$bmp.SetPixel(31,31,[Drawing.Color]::White);@{black=$black;nonBlack=[DesktopNative]::IsBlack($bmp)}|ConvertTo-Json -Compress}finally{$bmp.Dispose()}
@@ -1053,69 +1157,77 @@ try {
    @{pid=$proc.Id;title=$winTitle;statusTexts=@($sbTexts);messageCount=$msgCount;sheetName=$sheetName} | ConvertTo-Json -Depth 4 -Compress
   }
   'read_sim_log' {
-   $pat='Simulation Log|仿真日志|VSM Simulation Log|Messages'
+   $pat=if($r.titlePattern){[string]$r.titlePattern}else{'Simulation Log|仿真日志|VSM Simulation Log'}
    $foundTitle=$null
    $foundSource='window'
+   $usedOcr=$false
+   $savedPath=$null
    $lines=[Collections.Generic.List[string]]::new()
    $seen=[Collections.Generic.HashSet[string]]::new()
-   $winTargets=[Collections.Generic.List[object]]::new()
-   $bottomCutoff=$rect.Bottom-48
-   $clickedTab=$false
-   if($r.openTab){
-    $animCond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'8195')
-    $animEl=$root.FindFirst([Windows.Automation.TreeScope]::Descendants,$animCond)
-    if($null -ne $animEl){
-     $abr=$animEl.Current.BoundingRectangle
-     if(!$abr.IsEmpty -and $abr.Width -ge 220){
-      $mx=[int][Math]::Round([Math]::Min($abr.Right-10,$abr.Left+240))
-      $my=[int][Math]::Round($abr.Top+$abr.Height/2)
-      $pt=[DesktopNative+POINT]::new($mx,$my)
-      $hitH=[DesktopNative]::WindowFromPoint($pt)
-      [uint32]$ptPid=0; [void][DesktopNative]::GetWindowThreadProcessId($hitH,[ref]$ptPid)
-      if($ptPid -eq $proc.Id -and [DesktopNative]::GetAncestor($hitH,2) -eq $h){
-       [void][DesktopNative]::SetCursorPos($pt.X,$pt.Y); Wait-DesktopIdle $proc 20 50
-       $cur=[Windows.Forms.Cursor]::Position
-       if([Math]::Abs($cur.X-$pt.X) -le 2 -and [Math]::Abs($cur.Y-$pt.Y) -le 2){
-        [DesktopNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [DesktopNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 350
-        $clickedTab=$true
-       }
+   $toolHandles=@([DesktopNative]::FindToolWindows([uint32]$proc.Id,$pat,$true,$h))
+   # If tool window is not visible yet and openTab=true, scan ONLY the "&Debug" top-level menu for a matching popup item
+   if($toolHandles.Count -eq 0 -and $r.openTab){
+    $dbgMenu=[DesktopNative]::GetMenu($h)
+    $mCnt=[DesktopNative]::GetMenuItemCount($dbgMenu)
+    [uint32]$targetCmd=0
+    for($mi=0;$mi -lt $mCnt;$mi++){
+     $topSb=[Text.StringBuilder]::new(128); [void][DesktopNative]::GetMenuString($dbgMenu,$mi,$topSb,128,1024)
+     $topName=(($topSb.ToString() -replace '&','').Trim())
+     if($topName -notmatch '^(Debug|调试)$'){continue}
+     $sub=[DesktopNative]::GetSubMenu($dbgMenu,$mi)
+     if($sub -eq [IntPtr]::Zero){continue}
+     $refresh=[IntPtr]::Zero
+     [void][DesktopNative]::SendMessageRaw($h,279,$sub,[IntPtr]$mi,2,1000,[ref]$refresh)
+     $sCnt=[DesktopNative]::GetMenuItemCount($sub)
+     for($si=0;$si -lt $sCnt;$si++){
+      if([DesktopNative]::GetSubMenu($sub,$si) -ne [IntPtr]::Zero){continue}
+      $sb=[Text.StringBuilder]::new(256); [void][DesktopNative]::GetMenuString($sub,$si,$sb,256,1024)
+      $mn=($sb.ToString() -replace '&','')
+      if($mn -match $pat -and $mn -notmatch 'View Simulation Log'){
+       $st=[DesktopNative]::GetMenuState($sub,$si,1024)
+       $cid=[DesktopNative]::GetMenuItemID($sub,$si)
+       if(($st -band 3) -eq 0 -and $cid -gt 0 -and $cid -lt [uint32]::MaxValue){ $targetCmd=$cid; break }
       }
+     }
+     if($targetCmd -gt 0){break}
+    }
+    if($targetCmd -gt 0){
+     $mRes=[IntPtr]::Zero
+     [void][DesktopNative]::SendMessageTimeout($h,273,[IntPtr][int]$targetCmd,$null,2,2000,[ref]$mRes)
+     $openClock=[Diagnostics.Stopwatch]::StartNew()
+     while($openClock.ElapsedMilliseconds -lt 1000){
+      $toolHandles=@([DesktopNative]::FindToolWindows([uint32]$proc.Id,$pat,$true,$h))
+      if($toolHandles.Count -gt 0){break}
+      Start-Sleep -Milliseconds 50
      }
     }
    }
-   $topNow=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$pc)
-   foreach($w in $topNow){
+   $winTargets=[Collections.Generic.List[object]]::new()
+   $bottomCutoff=$rect.Bottom-48
+   foreach($th in $toolHandles){
     try {
-     $wn=[string]$w.Current.Name
-     $wh=[IntPtr]$w.Current.NativeWindowHandle
-     $wbr=$w.Current.BoundingRectangle
-     if($wh -ne $h -and $wn -match $pat -and $wn -notmatch '^(No|\d+)\s+Messages?$' -and !$wbr.IsEmpty -and $wbr.Height -ge 60){$winTargets.Add($w)}
+     $tb=[Text.StringBuilder]::new(256); [void][DesktopNative]::GetWindowText($th,$tb,256)
+     $wn=$tb.ToString()
+     if($wn -match ' - Proteus\b'){continue}
+     $winTargets.Add([pscustomobject]@{hwnd=$th;title=$wn;el=[Windows.Automation.AutomationElement]::FromHandle($th)})
     } catch {}
    }
    if($winTargets.Count -eq 0){
-    $paneCond=[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
-     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Window),
-     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Pane),
-     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::List),
-     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Tree)
-    ))
-    $subWins=$root.FindAll([Windows.Automation.TreeScope]::Descendants,$paneCond)
-    foreach($sw in $subWins){
+    $topNow=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$pc)
+    foreach($w in $topNow){
      try {
-      $sn=[string]$sw.Current.Name
-      $scls=[string]$sw.Current.ClassName
-      $sbr=$sw.Current.BoundingRectangle
-      $isLogPane=($sn -match $pat -and $sn -notmatch '^(No|\d+)\s+Messages?$') -or ($clickedTab -and $scls -match 'SysListView32|SysTreeView32|RichEdit' -and $sbr.X -ge ($rect.Left+160) -and $sbr.Width -ge 300)
-      if($isLogPane -and !$sw.Current.IsOffscreen -and !$sbr.IsEmpty -and $sbr.Y -lt $bottomCutoff -and $sbr.Height -ge 60){
-       $winTargets.Add($sw)
-       if($clickedTab){$foundSource='tab'}
+      $wn=[string]$w.Current.Name
+      $wh=[IntPtr]$w.Current.NativeWindowHandle
+      $wbr=$w.Current.BoundingRectangle
+      if($wh -ne $h -and $wn -match $pat -and $wn -notmatch '^(No|\d+)\s+Messages?$' -and !$wbr.IsEmpty -and $wbr.Height -ge 40){
+       $winTargets.Add([pscustomobject]@{hwnd=$wh;title=$wn;el=$w})
       }
      } catch {}
     }
    }
    if($winTargets.Count -gt 0){
-    $foundTitle=if([string]::IsNullOrWhiteSpace($winTargets[0].Current.Name)){'Simulation Log'}else{[string]$winTargets[0].Current.Name}
+    $target=$winTargets[0]
+    $foundTitle=if([string]::IsNullOrWhiteSpace($target.title)){'Simulation Log'}else{[string]$target.title}
     $lineCond=[Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem),
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::TreeItem),
@@ -1124,42 +1236,65 @@ try {
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit),
      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Document)
     ))
-    foreach($wt in $winTargets){
-     $els=$wt.FindAll([Windows.Automation.TreeScope]::Descendants,$lineCond)
-     foreach($el in $els){
+    $els=$target.el.FindAll([Windows.Automation.TreeScope]::Descendants,$lineCond)
+    foreach($el in $els){
+     try {
+      $txt=''
+      $vp=$null
+      if($el.Current.ClassName -eq 'Edit' -and $el.Current.NativeWindowHandle){$txt=[DesktopNative]::ReadText([IntPtr]$el.Current.NativeWindowHandle)}
+      elseif($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){$txt=[string]$vp.Current.Value}
+      if([string]::IsNullOrWhiteSpace($txt)){$txt=[string]$el.Current.Name}
+      foreach($ln in ($txt -split '\r?\n')){
+       $tr=$ln.Trim()
+       if($tr.Length -gt 0 -and $tr -notmatch '^(OK|Cancel|Close|Help|Clear|Save)$' -and $seen.Add($tr)){
+        $lines.Add($tr)
+        if($lines.Count -ge 200){break}
+       }
+      }
+     } catch {}
+     if($lines.Count -ge 200){break}
+    }
+    # Proteus 8.17 Qt QTool windows have 0 UIA descendants -> capture via PrintWindow + offline Windows OCR!
+    if($lines.Count -eq 0 -and $target.hwnd -ne [IntPtr]::Zero){
+     $wr=[DesktopNative+RECT]::new()
+     if([DesktopNative]::GetWindowRect($target.hwnd,[ref]$wr) -and ($wr.Right-$wr.Left) -ge 80 -and ($wr.Bottom-$wr.Top) -ge 40){
+      $tw=$wr.Right-$wr.Left; $tht=$wr.Bottom-$wr.Top
+      $bmp=[Drawing.Bitmap]::new($tw,$tht)
+      $g=[Drawing.Graphics]::FromImage($bmp)
       try {
-       $txt=''
-       $vp=$null
-       if($el.Current.ClassName -eq 'Edit' -and $el.Current.NativeWindowHandle){$txt=[DesktopNative]::ReadText([IntPtr]$el.Current.NativeWindowHandle)}
-       elseif($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){$txt=[string]$vp.Current.Value}
-       if([string]::IsNullOrWhiteSpace($txt)){$txt=[string]$el.Current.Name}
-       foreach($ln in ($txt -split '\r?\n')){
-        $tr=$ln.Trim()
-        if($tr.Length -gt 0 -and $tr -notmatch '^(OK|Cancel|Close|Help|Clear|Save)$' -and $seen.Add($tr)){
-         $lines.Add($tr)
-         if($lines.Count -ge 200){break}
+       $dc=$g.GetHdc()
+       try { $ok=[DesktopNative]::PrintWindow($target.hwnd,$dc,2) } finally { $g.ReleaseHdc($dc) }
+       if($ok -and ![DesktopNative]::IsBlack($bmp)){
+        $saveP=if($r.output){[string]$r.output}else{''}
+        $ocrLines=@(Ocr-BitmapRows $bmp $saveP)
+        if($saveP){$savedPath=$saveP}
+        $foundSource='qtool_ocr'
+        $usedOcr=$true
+        foreach($ol in $ocrLines){
+         $tr=$ol.Trim()
+         if($tr.Length -gt 0 -and $seen.Add($tr)){
+          $lines.Add($tr)
+          if($lines.Count -ge 200){break}
+         }
         }
        }
-      } catch {}
-      if($lines.Count -ge 200){break}
+      } finally { $g.Dispose(); $bmp.Dispose() }
      }
     }
    }
-   if($clickedTab -and $foundSource -eq 'tab'){
-    # Switch back to Schematic Capture tab (first MDI tab on top tab strip)
-    $tabPt=[DesktopNative+POINT]::new($rect.Left+70,$rect.Top+108)
-    $tHit=[DesktopNative]::WindowFromPoint($tabPt)
-    [uint32]$tPid=0; [void][DesktopNative]::GetWindowThreadProcessId($tHit,[ref]$tPid)
-    if($tPid -eq $proc.Id -and [DesktopNative]::GetAncestor($tHit,2) -eq $h){
-     [void][DesktopNative]::SetCursorPos($tabPt.X,$tabPt.Y); Start-Sleep -Milliseconds 15
-     $cur=[Windows.Forms.Cursor]::Position
-     if([Math]::Abs($cur.X-$tabPt.X) -le 2 -and [Math]::Abs($cur.Y-$tabPt.Y) -le 2){
-      [DesktopNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [DesktopNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-      Wait-DesktopIdle $proc 40 120
+   $allToolTitles=[Collections.Generic.List[string]]::new()
+   foreach($ah in @([DesktopNative]::FindToolWindows([uint32]$proc.Id,'.',$false,$h))){
+    try {
+     $atb=[Text.StringBuilder]::new(256); [void][DesktopNative]::GetWindowText($ah,$atb,256)
+     $at=$atb.ToString()
+     if($at -and $at -notmatch ' - Proteus\b|^PDS$|^Default IME$|^MSCTFIME UI$|^DDE Server Window$|^GDI\+ Window' -and !$allToolTitles.Contains($at)){
+      $allToolTitles.Add($at)
      }
-    }
+    } catch {}
    }
-   @{pid=$proc.Id;found=($null -ne $foundTitle);title=$foundTitle;source=$foundSource;lines=@($lines)} | ConvertTo-Json -Depth 4 -Compress
+   $resObj=@{pid=$proc.Id;found=($null -ne $foundTitle);title=$foundTitle;source=$foundSource;ocr=$usedOcr;lines=@($lines);availableToolWindows=@($allToolTitles)}
+   if($savedPath){$resObj.path=$savedPath}
+   $resObj | ConvertTo-Json -Depth 4 -Compress
   }
   'keys' {[Windows.Forms.SendKeys]::SendWait([string]$r.keys); '{"inputSent":true,"verified":false}'}
   'text' {

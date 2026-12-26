@@ -159,6 +159,9 @@ export async function pruneOldArtifacts() {
       pruneArtifactGroup(/^screen-[0-9a-f-]+\.png$/i, MAX_SCREENSHOTS),
       pruneArtifactGroup(/^netlist-[0-9a-f-]+\.SDF$/i, MAX_SCREENSHOTS),
       pruneArtifactGroup(/^simulation-[0-9a-f-]+\.json$/i, MAX_SCREENSHOTS),
+      pruneArtifactGroup(/^component-[0-9a-f-]+\.json$/i, MAX_SCREENSHOTS),
+      pruneArtifactGroup(/^firmware-[0-9a-f-]+\.json$/i, MAX_SCREENSHOTS),
+      pruneArtifactGroup(/^toolwin-[0-9a-f-]+\.png$/i, MAX_SCREENSHOTS),
     ]);
   } catch {
     // Best-effort artifact hygiene
@@ -290,14 +293,29 @@ export async function statusBar(pid?: number): Promise<{
 }> {
   return desktop('status_bar', { pid });
 }
-export async function readSimLogWindow(pid?: number, openTab = false): Promise<{
+export async function readSimLogWindow(
+  pid?: number,
+  opts: { openTab?: boolean; titlePattern?: string; saveImage?: boolean } | boolean = false,
+): Promise<{
   pid: number;
   found: boolean;
   title: string | null;
   source?: string;
+  ocr?: boolean;
+  path?: string;
   lines: string[];
+  availableToolWindows?: string[];
 }> {
-  return desktop('read_sim_log', { pid, openTab });
+  const o = typeof opts === 'boolean' ? { openTab: opts } : opts;
+  const output = o.saveImage ? path.join(ARTIFACTS, `toolwin-${id()}.png`) : undefined;
+  const res = await desktop('read_sim_log', {
+    pid,
+    openTab: Boolean(o.openTab),
+    ...(o.titlePattern ? { titlePattern: o.titlePattern } : {}),
+    ...(output ? { output } : {}),
+  });
+  if (output) void pruneOldArtifacts();
+  return res;
 }
 export async function scanCanvas(opts: ScanCanvasOptions = {}) {
   const output = opts.returnImage ? path.join(ARTIFACTS, `screen-${id()}.png`) : undefined;

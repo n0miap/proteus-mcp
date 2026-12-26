@@ -146,18 +146,34 @@ if (app === 'keil') {
   );
   tool(
     'proteus_audit_circuit',
-    'Export fresh netlist and run circuit health audit: BOM grouped by type/value, isolated pins, unconnected parts, power nets, suspected power shorts, and E12/E24 hints. Supports focusRefs, compact (~90% smaller output), and diffFromPrevious.',
+    'Export fresh netlist and run circuit health audit (v2.4): BOM, isolatedByRef (grouped per IC!), isolatedPins, ignoreIsolated (with range/wildcard e.g. "U1.D0..D3", "U13.*"), requiredNets (asserts IC-to-net links e.g. {ref:"U2", nets:["BUS0..BUS7"]}), unconnected parts, suspected power shorts, saveBaseline/diffFromBaseline (newIsolatedPins/resolvedIsolatedPins), and compact mode.',
     {
       pid,
       focusRefs: z.array(z.string().min(1).max(32)).max(40).optional(),
       compact: z.boolean().default(false),
       diffFromPrevious: z.boolean().default(false),
+      saveBaseline: z.boolean().default(false),
+      diffFromBaseline: z.boolean().default(false),
+      requiredNets: z
+        .array(
+          z.object({
+            ref: z.string().min(1).max(32),
+            nets: z.array(z.string().min(1).max(64)).min(1).max(32),
+          }),
+        )
+        .max(20)
+        .optional(),
+      ignoreIsolated: z.array(z.string().min(1).max(64)).max(64).optional(),
     },
     (a) =>
       proteus.auditCircuit(a.pid, {
         focusRefs: a.focusRefs,
         compact: a.compact,
         diffFromPrevious: a.diffFromPrevious,
+        saveBaseline: a.saveBaseline,
+        diffFromBaseline: a.diffFromBaseline,
+        requiredNets: a.requiredNets,
+        ignoreIsolated: a.ignoreIsolated,
       }),
     true,
   );
@@ -900,6 +916,18 @@ if (app === 'keil') {
         )
         .min(1)
         .max(40),
+      cleanupBoxes: z
+        .array(
+          z.object({
+            x: z.number().int().nonnegative(),
+            y: z.number().int().nonnegative(),
+            toX: z.number().int().nonnegative(),
+            toY: z.number().int().nonnegative(),
+            steps: z.number().int().min(2).max(25).default(6),
+          }),
+        )
+        .max(20)
+        .optional(),
       terminals: z.object({
         terminalType: z
           .enum(['DEFAULT', 'GROUND', 'POWER', 'INPUT', 'OUTPUT', 'BIDIR', 'BUS'])
@@ -929,8 +957,39 @@ if (app === 'keil') {
     true,
   );
   tool(
+    'proteus_pat_label',
+    'High-speed Property Assignment Tool (hotkey A) macro: sets String (e.g. "NET=BUS#"), Count, Increment, Action (Assign/Remove/Rename/Show/Hide/Resize), Apply To (On Click/Local Tagged/Global Tagged/All Objects), clicks OK, and clicks 1..40 points/series in one batch (~9x faster than per-terminal dialogs).',
+    {
+      snapshotId: z.string().uuid(),
+      propertyString: z.string().min(1).max(128),
+      count: z.number().int().default(0),
+      increment: z.number().int().default(1),
+      action: z.enum(['Assign', 'Remove', 'Rename', 'Show', 'Hide', 'Resize']).default('Assign'),
+      applyTo: z
+        .enum(['On Click', 'Local Tagged', 'Global Tagged', 'All Objects'])
+        .default('On Click'),
+      points: z
+        .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
+        .min(1)
+        .max(40)
+        .optional(),
+      series: z
+        .object({
+          startX: z.number().finite(),
+          startY: z.number().finite(),
+          dx: z.number().finite().default(0),
+          dy: z.number().finite().default(0),
+          count: z.number().int().min(1).max(40),
+        })
+        .optional(),
+      settleMs: z.number().int().min(15).max(500).default(30),
+    },
+    (a) => proteus.patLabel(a.snapshotId, a),
+    true,
+  );
+  tool(
     'proteus_pipeline',
-    'Zero-stutter continuous macro runner (v2.3): execute 1..25 sequential high-level macro/audit/sim/save steps in ONE uninterrupted MCP round-trip, chaining pid and snapshotId fail-fast.',
+    'Zero-stutter continuous macro runner (v2.4): execute 1..25 sequential high-level macro/audit/sim/save steps in ONE uninterrupted MCP round-trip with shared Selection Mode caching, chaining pid and snapshotId fail-fast.',
     {
       pid,
       snapshotId: z.string().uuid().optional(),
@@ -946,6 +1005,7 @@ if (app === 'keil') {
               'place_terminals',
               'place_components',
               'label_wires',
+              'pat_label',
               'wire_bus_pins',
               'connect_bus',
               'block_move',
@@ -1055,9 +1115,18 @@ if (app === 'keil') {
   );
   tool(
     'proteus_read_logs',
-    'Read Proteus window text or (with openSimLog=true) open and extract real Simulation Log error/warning messages cleanly via WM_COMMAND.',
-    { pid, openSimLog: z.boolean().default(false) },
-    (a) => proteus.logs(a.pid, a.openSimLog),
+    'Read Proteus Simulation Log or any floating Qt QTool window (e.g. "Memory Contents - U7", "Watch Window") via EnumWindows + PrintWindow + built-in offline Windows OCR (~130ms, zero clipboard touch). Pass openSimLog=true.',
+    {
+      pid,
+      openSimLog: z.boolean().default(false),
+      titlePattern: z.string().max(128).optional(),
+      saveImage: z.boolean().default(false),
+    },
+    (a) =>
+      proteus.logs(a.pid, a.openSimLog, {
+        titlePattern: a.titlePattern,
+        saveImage: a.saveImage,
+      }),
     true,
   );
   tool(

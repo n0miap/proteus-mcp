@@ -41,6 +41,7 @@ for (const app of ['keil', 'proteus'])
           'proteus_scan_canvas',
           'proteus_menu',
           'proteus_label_wires',
+          'proteus_pat_label',
           'proteus_setup_sheet',
           'proteus_delete_items',
           'proteus_place_terminals',
@@ -83,6 +84,10 @@ for (const app of ['keil', 'proteus'])
         assert.ok(auditSchema.inputSchema.properties!.focusRefs);
         assert.ok(auditSchema.inputSchema.properties!.compact);
         assert.ok(auditSchema.inputSchema.properties!.diffFromPrevious);
+        assert.ok(auditSchema.inputSchema.properties!.saveBaseline);
+        assert.ok(auditSchema.inputSchema.properties!.diffFromBaseline);
+        assert.ok(auditSchema.inputSchema.properties!.requiredNets);
+        assert.ok(auditSchema.inputSchema.properties!.ignoreIsolated);
         const keysSchema = list.tools.find((t) => t.name === 'proteus_keys')!;
         const allowedKeys = (keysSchema.inputSchema.properties!.key as any).enum as string[];
         for (const k of [

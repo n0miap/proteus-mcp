@@ -136,6 +136,15 @@ test('desktop.ps1 uses SendUnicodeText (KEYEVENTF_UNICODE) for text/type/label_p
   assert.match(script, /'read_sim_log'/);
   assert.match(script, /ToolbarCache/);
   assert.match(script, /ComboBox/);
+  assert.match(script, /FindToolWindows/);
+  assert.match(script, /Ocr-BitmapRows/);
   assert.doesNotMatch(script, /\$escaped=\(\[string\]\$r\.text/);
   assert.doesNotMatch(script, /\$escaped=\(\[string\]\$step\.text/);
+});
+test('offline Windows OCR probe extracts text lines from rendered bitmap without clipboard', async () => {
+  const r = await desktop('ocr_probe');
+  assert.ok(Array.isArray(r.lines) && r.lines.length >= 1, 'Expected at least 1 OCR line');
+  const joined = r.lines.join(' ');
+  assert.match(joined, /Logic/i);
+  assert.match(joined, /BUS[0O]/i);
 });

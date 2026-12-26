@@ -16,6 +16,9 @@ import {
   pipeline,
   computeTerminalLabelOffset,
   selectPostZoomIcBox,
+  normalizeProteusOcrLine,
+  parseMemoryDumpLines,
+  patLabel,
 } from '../src/proteus.js';
 import {
   assertSafeCanvasPoint,
@@ -406,6 +409,38 @@ test('selectPostZoomIcBox picks centered IC with matching pins after zoom instea
   ];
   const picked = selectPostZoomIcBox(boxes, { width: 1920, height: 1080 }, 'left', 4, 100 / 160);
   assert.equal(picked?.centerX, 960);
+});
+
+test('v2.4 normalizeProteusOcrLine, parseMemoryDumpLines, and patLabel input validation', async () => {
+  assert.equal(
+    normalizeProteusOcrLine('Logi c contention(s) detected on net RAM 02 .'),
+    'Logic contention(s) detected on net RAM_D2.',
+  );
+  assert.equal(
+    normalizeProteusOcrLine('LO ic contention(s) detected on net BUSO.'),
+    'Logic contention(s) detected on net BUS0.',
+  );
+  const mem = parseMemoryDumpLines([
+    'Memory Contents - U7',
+    '0000: A5 00 1F FF',
+    '0010: 42',
+    '0020: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F AA',
+  ]);
+  assert.deepEqual(mem['0x0000'], '0xA5');
+  assert.deepEqual(mem['0x0010'], '0x42');
+  assert.deepEqual(mem['0x002F'], '0x0F');
+  assert.equal(mem['0x0030'], undefined);
+  await assert.rejects(
+    patLabel('00000000-0000-4000-8000-000000000000', { propertyString: '' }),
+    /propertyString/,
+  );
+  await assert.rejects(
+    patLabel('00000000-0000-4000-8000-000000000000', {
+      propertyString: 'NET=BUS#',
+      applyTo: 'On Click',
+    }),
+    /1\.\.40 target points/,
+  );
 });
 
 test('v2.3 computeTerminalLabelOffset scales proportionally with gridPitchPx and listComponentProperties reads ComboBox Initial State', () => {

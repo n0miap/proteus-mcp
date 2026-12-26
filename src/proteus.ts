@@ -374,11 +374,7 @@ export async function setComponentPropertiesAt(
   if (stateFromMenus(current) !== 'stopped') {
     throw new Error('Stop simulation before editing components');
   }
-  await desktop('click_control', {
-    pid: snap.pid,
-    name: 'Selection Mode',
-    automationId: 'Item 4096',
-  });
+  await ensureSelectionMode(snap.pid);
   const clickRes = await batch(
     snapshotId,
     [{ kind: 'click', x, y, button: 'left', double: true }],
@@ -733,6 +729,31 @@ export function isSandboxProject(file: string): boolean {
   const parts = path.resolve(file).split(path.sep);
   return parts.some((p) => /^(ai_sandbox|sandbox|ai_exp)$/i.test(p));
 }
+const pipelineSelectionMode = new Set<number>();
+async function ensureSelectionMode(pid: number) {
+  if (pipelineSelectionMode.has(pid)) return;
+  await desktop('click_control', {
+    pid,
+    name: 'Selection Mode',
+    automationId: 'Item 4096',
+  });
+  if (pipelineModeTracking) pipelineSelectionMode.add(pid);
+}
+async function restoreSelectionMode(pid: number) {
+  pipelineSelectionMode.delete(pid);
+  try {
+    await desktop('click_control', {
+      pid,
+      name: 'Selection Mode',
+      automationId: 'Item 4096',
+    });
+    if (pipelineModeTracking) pipelineSelectionMode.add(pid);
+  } catch {
+    // Keep cache cleared if restore failed
+  }
+}
+let pipelineModeTracking = false;
+
 export async function saveProject(file: string, pid?: number, allowOriginal = false) {
   file = await allowed(file);
   if (!isSandboxProject(file) && allowOriginal !== true) {
@@ -742,11 +763,17 @@ export async function saveProject(file: string, pid?: number, allowOriginal = fa
   }
   const s = await inspect(pid);
   noDialog(s);
-  if (projects.get(s.pid) !== file)
-    throw new Error(
-      'Open this exact project or verify its firmware through this MCP session before saving',
-    );
-  if (!(s.title ?? '').includes(path.basename(file, path.extname(file))))
+  const baseName = path.basename(file, path.extname(file));
+  if (projects.get(s.pid) !== file) {
+    if (!projects.has(s.pid) && isSandboxProject(file) && titleMatchesProject(s.title, baseName)) {
+      projects.set(s.pid, file);
+    } else {
+      throw new Error(
+        'Open this exact project or verify its firmware through this MCP session before saving',
+      );
+    }
+  }
+  if (!titleMatchesProject(s.title, baseName))
     throw new Error('Active project title changed');
   const old = await fs.stat(file);
   const parent = path.dirname(file);
@@ -836,7 +863,38 @@ export async function proteusMenu(
   await desktop('menu', { pid: dlgState.pid, command: selected.command });
   return { invoked: true, path: selected.path, name: selected.name, command: selected.command };
 }
-export async function logs(pid?: number, openSimLog = false) {
+export function parseMemoryDumpLines(lines: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of lines) {
+    const m = raw.match(/^\s*([0-9A-Fa-f]{4,8})\s*[:\-]\s+((?:[0-9A-Fa-f]{2}\s+){0,15}[0-9A-Fa-f]{2})\b/);
+    if (!m) continue;
+    const base = parseInt(m[1], 16);
+    if (!Number.isSafeInteger(base)) continue;
+    const bytes = m[2].trim().split(/\s+/);
+    for (let i = 0; i < bytes.length; i++) {
+      const addr = '0x' + (base + i).toString(16).toUpperCase().padStart(4, '0');
+      out[addr] = '0x' + bytes[i].toUpperCase();
+    }
+  }
+  return out;
+}
+
+export function normalizeProteusOcrLine(line: string): string {
+  return line
+    .replace(/\bLogi\s+c\b/gi, 'Logic')
+    .replace(/\bLO\s*ic\b/gi, 'Logic')
+    .replace(/\bRAM\s+0(\d)\b/g, 'RAM_D$1')
+    .replace(/\bBUSO\b/g, 'BUS0')
+    .replace(/\bBUSI\b/g, 'BUS1')
+    .replace(/\s+\./g, '.')
+    .trim();
+}
+
+export async function logs(
+  pid?: number,
+  openSimLog = false,
+  opts?: { titlePattern?: string; saveImage?: boolean },
+) {
   if (!openSimLog) {
     const s = await inspect(pid);
     const sb = await statusBar(s.pid).catch(() => null);
@@ -846,8 +904,17 @@ export async function logs(pid?: number, openSimLog = false) {
       complete: false,
       ...(sb ? { statusBar: sb } : {}),
       lines: s.controls.map((c) => c.value || c.name).filter(Boolean),
-      note: 'Pass openSimLog: true to open and read the Proteus Simulation Log dialog/window directly.',
+      note: 'Pass openSimLog: true to open and read the Proteus Simulation Log (QTool OCR/UIA) directly.',
     };
+  }
+  if (opts?.titlePattern) {
+    try {
+      new RegExp(opts.titlePattern, 'i');
+    } catch (e) {
+      throw new Error(
+        `Invalid titlePattern regex "${opts.titlePattern}": ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
   const initial = await inspect(pid, 'dialogs');
   noDialog(initial);
@@ -855,13 +922,47 @@ export async function logs(pid?: number, openSimLog = false) {
   const sb = await statusBar(targetPid).catch(() => null);
   let dialogTitle = '';
   let uniqueLines: string[] = [];
-  let source = 'simulation_log_tab';
-  // First try Proteus 8.17 interactive Simulation Log MDI tab (clicked from Animation Messages button)
-  const tabLog = await readSimLogWindow(targetPid, true).catch(() => null);
+  let source = 'simulation_log_window';
+  let ocr = false;
+  let imagePath: string | undefined;
+  const tabLog = await readSimLogWindow(targetPid, {
+    openTab: true,
+    titlePattern: opts?.titlePattern,
+    saveImage: opts?.saveImage,
+  }).catch(() => null);
+  const availableToolWindows = tabLog?.availableToolWindows;
+  const customNonSimPattern = Boolean(
+    opts?.titlePattern && !/Simulation Log|仿真日志/i.test(opts.titlePattern),
+  );
   if (tabLog?.found) {
-    source = tabLog.source === 'tab' ? 'simulation_log_tab' : 'simulation_log_window';
+    source =
+      tabLog.source === 'qtool_ocr'
+        ? 'simulation_log_qtool_ocr'
+        : tabLog.source === 'tab'
+          ? 'simulation_log_tab'
+          : 'simulation_log_window';
+    ocr = Boolean(tabLog.ocr);
+    imagePath = tabLog.path;
     dialogTitle = tabLog.title ?? 'Simulation Log';
-    uniqueLines = tabLog.lines ?? [];
+    uniqueLines = ocr
+      ? (tabLog.lines ?? []).map(normalizeProteusOcrLine).filter(Boolean)
+      : (tabLog.lines ?? []);
+  } else if (customNonSimPattern) {
+    return {
+      pid: targetPid,
+      source: 'tool_window_not_found',
+      ocr: false,
+      complete: false,
+      ...(sb ? { statusBar: sb } : {}),
+      ...(availableToolWindows?.length ? { availableToolWindows } : {}),
+      lineCount: 0,
+      errorCount: 0,
+      warningCount: 0,
+      errors: [],
+      warnings: [],
+      lines: [],
+      note: `No visible QTool window matched titlePattern "${opts!.titlePattern}".`,
+    };
   } else {
     const all = await menus(targetPid);
     const simLogMenu = all.find(
@@ -873,6 +974,7 @@ export async function logs(pid?: number, openSimLog = false) {
         source: 'status_bar_only',
         complete: sb?.messageCount === 0,
         ...(sb ? { statusBar: sb } : {}),
+        ...(availableToolWindows?.length ? { availableToolWindows } : {}),
         lineCount: 0,
         errorCount: 0,
         warningCount: 0,
@@ -882,7 +984,7 @@ export async function logs(pid?: number, openSimLog = false) {
         note:
           sb?.messageCount === 0
             ? 'No simulation messages reported on status bar.'
-            : 'Simulation Log tab/menu did not open (no messages or simulation has not run yet).',
+            : 'Simulation Log QTool window/menu not found (run simulation first).',
       };
     }
     await desktop('menu', { pid: targetPid, command: simLogMenu.command });
@@ -891,7 +993,11 @@ export async function logs(pid?: number, openSimLog = false) {
         const dlg = await inspect(targetPid, 'dialogs');
         const classic = dlg.controls.find((c) => c.enabled && c.class === '#32770');
         if (classic) return { mode: 'dialog' as const, dlgWin: classic };
-        const winLog = await readSimLogWindow(targetPid, false).catch(() => null);
+        const winLog = await readSimLogWindow(targetPid, {
+          openTab: false,
+          titlePattern: opts?.titlePattern,
+          saveImage: opts?.saveImage,
+        }).catch(() => null);
         if (winLog?.found) return { mode: 'window' as const, winLog };
         return null;
       },
@@ -905,6 +1011,7 @@ export async function logs(pid?: number, openSimLog = false) {
         source: 'simulation_log_unavailable',
         complete: false,
         ...(sb ? { statusBar: sb } : {}),
+        ...(availableToolWindows?.length ? { availableToolWindows } : {}),
         lineCount: 0,
         errorCount: 0,
         warningCount: 0,
@@ -935,20 +1042,32 @@ export async function logs(pid?: number, openSimLog = false) {
       uniqueLines = [...new Set(rawLines)];
       await keys('{ESC}', targetPid).catch(() => {});
     } else {
-      source = 'simulation_log_window';
+      ocr = Boolean(opened.value.winLog.ocr);
+      imagePath = opened.value.winLog.path;
+      source = ocr ? 'simulation_log_qtool_ocr' : 'simulation_log_window';
       dialogTitle = opened.value.winLog.title ?? 'Simulation Log';
-      uniqueLines = opened.value.winLog.lines ?? [];
-      await keys('{ESC}', targetPid).catch(() => {});
+      uniqueLines = ocr
+        ? (opened.value.winLog.lines ?? []).map(normalizeProteusOcrLine).filter(Boolean)
+        : (opened.value.winLog.lines ?? []);
+      if (!ocr) await keys('{ESC}', targetPid).catch(() => {});
     }
   }
   const errors = uniqueLines.filter((l) => /\b(error|fatal|failed|contention)\b/i.test(l));
-  const warnings = uniqueLines.filter((l) => /\b(warn|warning|floating|unconnected)\b/i.test(l));
+  const warnings = uniqueLines.filter((l) => /\b(warn|warning|floating|unconnected|ignored)\b/i.test(l));
+  const memoryBytes =
+    /Memory Contents/i.test(dialogTitle || opts?.titlePattern || '')
+      ? parseMemoryDumpLines(uniqueLines)
+      : undefined;
   return {
     pid: targetPid,
     source,
-    complete: true,
+    ocr,
+    complete: !ocr || uniqueLines.length > 0,
+    ...(imagePath ? { path: imagePath } : {}),
     dialogTitle,
     ...(sb ? { statusBar: sb } : {}),
+    ...(availableToolWindows?.length ? { availableToolWindows } : {}),
+    ...(memoryBytes && Object.keys(memoryBytes).length ? { memoryBytes } : {}),
     lineCount: uniqueLines.length,
     errorCount: errors.length,
     warningCount: warnings.length,
@@ -972,6 +1091,7 @@ export async function labelWires(
   if (!merged.length || merged.length > 30) throw new Error('Expected 1..30 wire labels');
   const s = snapshotTarget(snapshotId);
   noDialog(await inspect(s.pid, 'dialogs'));
+  pipelineSelectionMode.delete(s.pid);
   await desktop('click_control', {
     pid: s.pid,
     name: 'Wire Label Mode',
@@ -984,11 +1104,7 @@ export async function labelWires(
       { dialogPattern: 'Wire Label|Label|标号', settleMs },
     );
   } finally {
-    await desktop('click_control', {
-      pid: s.pid,
-      name: 'Selection Mode',
-      automationId: 'Item 4096',
-    }).catch(() => {});
+    await restoreSelectionMode(s.pid);
   }
 }
 
@@ -1089,23 +1205,58 @@ export async function verifyExportedConnections(
   };
 }
 
-const lastNetlistByPid = new Map<number, Netlist>();
+const lastNetlistByKey = new Map<string, Netlist>();
+const baselineNetlistByKey = new Map<string, Netlist>();
 
 export async function auditCircuit(
   pid?: number,
-  opts?: { focusRefs?: string[]; compact?: boolean; diffFromPrevious?: boolean },
+  opts?: {
+    focusRefs?: string[];
+    compact?: boolean;
+    diffFromPrevious?: boolean;
+    saveBaseline?: boolean;
+    diffFromBaseline?: boolean;
+    requiredNets?: { ref: string; nets: string[] }[];
+    ignoreIsolated?: string[];
+  },
 ) {
   const netlist = await exportNetlist(pid);
   const resolvedPid = netlist.pid ?? pid ?? 0;
-  const previous = opts?.diffFromPrevious ? lastNetlistByPid.get(resolvedPid) : undefined;
-  const auditOpts: AuditNetlistOptions | undefined =
-    opts && (opts.focusRefs?.length || opts.compact || opts.diffFromPrevious)
-      ? { focusRefs: opts.focusRefs, compact: opts.compact, previous }
+  const titleHint = projects.get(resolvedPid) ?? (await inspect(resolvedPid, 'dialogs').catch(() => null))?.title ?? '';
+  const stateKey = `${resolvedPid}|${titleHint}`;
+  const baselineEntry = opts?.diffFromBaseline ? baselineNetlistByKey.get(stateKey) : undefined;
+  const previous = opts?.diffFromBaseline
+    ? baselineEntry
+    : opts?.diffFromPrevious
+      ? lastNetlistByKey.get(stateKey)
       : undefined;
+  const hasOpts = Boolean(
+    opts &&
+      (opts.focusRefs?.length ||
+        opts.compact ||
+        opts.diffFromPrevious ||
+        opts.diffFromBaseline ||
+        opts.requiredNets?.length ||
+        opts.ignoreIsolated?.length),
+  );
+  const auditOpts: AuditNetlistOptions | undefined = hasOpts
+    ? {
+        focusRefs: opts!.focusRefs,
+        compact: opts!.compact,
+        previous,
+        requiredNets: opts!.requiredNets,
+        ignoreIsolated: opts!.ignoreIsolated,
+      }
+    : undefined;
   const result = auditNetlist(netlist, auditOpts);
-  lastNetlistByPid.set(resolvedPid, netlist);
+  lastNetlistByKey.set(stateKey, netlist);
+  if (opts?.saveBaseline) {
+    baselineNetlistByKey.set(stateKey, netlist);
+  }
   return {
     ...result,
+    ...(opts?.saveBaseline ? { baselineSaved: true } : {}),
+    ...(opts?.diffFromBaseline && !baselineEntry ? { baselineMissing: true } : {}),
     sdfPath: netlist.sdfPath,
     sha256: netlist.sha256,
   };
@@ -1503,11 +1654,7 @@ export async function deleteItems(
     if (item.kind === 'box') checkPoint(item.toX, item.toY, s.bounds);
   }
   noDialog(await inspect(s.pid, 'dialogs'));
-  await desktop('click_control', {
-    pid: s.pid,
-    name: 'Selection Mode',
-    automationId: 'Item 4096',
-  });
+  await ensureSelectionMode(s.pid);
   const settleMs = opts.settleMs ?? 40;
   const defaultMethod: DeleteMethod = opts.method ?? 'auto';
   let deleted = 0;
@@ -1662,6 +1809,7 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
     }
   }
   noDialog(await inspect(s.pid, 'dialogs'));
+  pipelineSelectionMode.delete(s.pid);
   await desktop('click_control', {
     pid: s.pid,
     name: 'Terminals Mode',
@@ -1707,11 +1855,7 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
         ...ORIENTATION_CONTROLS[orientation].reset,
       }).catch(() => {});
     }
-    await desktop('click_control', {
-      pid: s.pid,
-      name: 'Selection Mode',
-      automationId: 'Item 4096',
-    }).catch(() => {});
+    await restoreSelectionMode(s.pid);
   }
   let labeled = 0;
   let labelResults: any[] | undefined;
@@ -1810,6 +1954,7 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
     checkPoint(it.x + (it.toggleOffsetX ?? 0), it.y + (it.toggleOffsetY ?? 0), s.bounds);
   }
   noDialog(await inspect(s.pid, 'dialogs'));
+  pipelineSelectionMode.delete(s.pid);
   await desktop('click_control', {
     pid: s.pid,
     name: 'Component Mode',
@@ -1869,11 +2014,7 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
         ...ORIENTATION_CONTROLS[orientation].reset,
       }).catch(() => {});
     }
-    await desktop('click_control', {
-      pid: s.pid,
-      name: 'Selection Mode',
-      automationId: 'Item 4096',
-    }).catch(() => {});
+    await restoreSelectionMode(s.pid);
   }
   let toggled = 0;
   if (failedAt === -1 && toToggle.length > 0) {
@@ -2568,11 +2709,7 @@ export async function wireBusPins(
     };
   }
   if (stubGrids > 0) {
-    await desktop('click_control', {
-      pid: s.pid,
-      name: 'Selection Mode',
-      automationId: 'Item 4096',
-    });
+    await ensureSelectionMode(s.pid);
     const chunkSize = 11; // 11 * 3 (start, end, escape) = 33 <= 40
     for (let start = 0; start < pins.length; start += chunkSize) {
       const actions: BatchAction[] = [];
@@ -2695,11 +2832,7 @@ export async function connectBus(
       curChunk.push(...grp);
     }
     if (curChunk.length) chunks.push(curChunk);
-    await desktop('click_control', {
-      pid: s.pid,
-      name: 'Selection Mode',
-      automationId: 'Item 4096',
-    });
+    await ensureSelectionMode(s.pid);
     let failed = false;
     let failure: string | undefined;
     for (const chunk of chunks) {
@@ -2774,11 +2907,7 @@ export async function connectBus(
     curRailChunk.push(...grp);
   }
   if (curRailChunk.length) railChunks.push(curRailChunk);
-  await desktop('click_control', {
-    pid: s.pid,
-    name: 'Selection Mode',
-    automationId: 'Item 4096',
-  });
+  await ensureSelectionMode(s.pid);
   let failed = false;
   let failure: string | undefined;
   for (const chunk of railChunks) {
@@ -2872,11 +3001,7 @@ export async function blockMove(
   const toY = ay + dyPx;
   assertSafeCanvasPoint(ax, ay, s.bounds);
   assertSafeCanvasPoint(toX, toY, s.bounds);
-  await desktop('click_control', {
-    pid: s.pid,
-    name: 'Selection Mode',
-    automationId: 'Item 4096',
-  });
+  await ensureSelectionMode(s.pid);
   const bRes = await batch(
     snapshotId,
     [
@@ -3015,6 +3140,7 @@ export async function drawGraphicsBox(
   }
   noDialog(await inspect(s.pid, 'dialogs'));
   const settleMs = opts.settleMs ?? 35;
+  pipelineSelectionMode.delete(s.pid);
   await desktop('click_control', {
     pid: s.pid,
     name: '2D Graphics Box Mode',
@@ -3057,11 +3183,7 @@ export async function drawGraphicsBox(
     }
   } finally {
     await keys('{ESC}', s.pid).catch(() => {});
-    await desktop('click_control', {
-      pid: s.pid,
-      name: 'Selection Mode',
-      automationId: 'Item 4096',
-    }).catch(() => {});
+    await restoreSelectionMode(s.pid);
   }
   return {
     snapshotId,
@@ -3475,6 +3597,7 @@ export async function replaceScatteredInputs(
   snapshotId: string,
   opts: {
     deletes: DeleteItem[];
+    cleanupBoxes?: { x: number; y: number; toX: number; toY: number; steps?: number }[];
     deleteMethod?: DeleteMethod;
     terminals: PlaceTerminalsOptions;
     rescanAfter?: boolean;
@@ -3482,10 +3605,14 @@ export async function replaceScatteredInputs(
   },
 ) {
   const s = snapshotTarget(snapshotId);
-  if (!opts.deletes?.length || opts.deletes.length > 40) {
-    throw new Error('Expected 1..40 delete items');
+  const allDeletes: DeleteItem[] = [
+    ...(opts.deletes ?? []),
+    ...(opts.cleanupBoxes ?? []).map((b) => ({ kind: 'box' as const, ...b })),
+  ];
+  if (!allDeletes.length || allDeletes.length > 40) {
+    throw new Error('Expected 1..40 total delete items (deletes + cleanupBoxes)');
   }
-  for (const d of opts.deletes) {
+  for (const d of allDeletes) {
     checkPoint(d.x, d.y, s.bounds);
     if (d.kind === 'box') checkPoint(d.toX, d.toY, s.bounds);
   }
@@ -3501,7 +3628,7 @@ export async function replaceScatteredInputs(
     if (guardEdge) assertSafeCanvasPoint(t.x, t.y, s.bounds);
     else checkPoint(t.x, t.y, s.bounds);
   }
-  const delRes = await deleteItems(snapshotId, opts.deletes, {
+  const delRes = await deleteItems(snapshotId, allDeletes, {
     method: opts.deleteMethod ?? 'auto',
     settleMs: opts.terminals.settleMs ?? 40,
   });
@@ -3516,11 +3643,154 @@ export async function replaceScatteredInputs(
   return {
     snapshotId: termRes.snapshotId,
     deleted: delRes.deleted,
+    cleanupDeleted: opts.cleanupBoxes?.length ?? 0,
     placed: termRes.placed,
     labeled: termRes.labeled,
     verified: termRes.verified,
     ...(termRes.failure ? { failure: termRes.failure } : {}),
     ...(termRes.audit ? { audit: termRes.audit } : {}),
+  };
+}
+
+export type PatAction = 'Assign' | 'Remove' | 'Rename' | 'Show' | 'Hide' | 'Resize';
+export type PatApplyTo = 'On Click' | 'Local Tagged' | 'Global Tagged' | 'All Objects';
+
+const PAT_ACTION_IDS: Record<PatAction, string> = {
+  Assign: '768',
+  Remove: '769',
+  Rename: '770',
+  Show: '771',
+  Hide: '772',
+  Resize: '773',
+};
+
+const PAT_APPLY_IDS: Record<PatApplyTo, string> = {
+  'On Click': '1792',
+  'Local Tagged': '1793',
+  'Global Tagged': '1794',
+  'All Objects': '1795',
+};
+
+export async function patLabel(
+  snapshotId: string,
+  opts: {
+    propertyString: string;
+    count?: number;
+    increment?: number;
+    action?: PatAction;
+    applyTo?: PatApplyTo;
+    points?: { x: number; y: number }[];
+    series?: { startX: number; startY: number; dx?: number; dy?: number; count: number };
+    settleMs?: number;
+  },
+) {
+  const propStr = (opts.propertyString ?? '').trim();
+  if (!propStr || propStr.length > 128) {
+    throw new Error('patLabel requires propertyString (1..128 chars, e.g. "NET=BUS#")');
+  }
+  const action: PatAction = opts.action ?? 'Assign';
+  const applyTo: PatApplyTo = opts.applyTo ?? 'On Click';
+  if (!(action in PAT_ACTION_IDS)) throw new Error(`Invalid PAT action "${String(action)}"`);
+  if (!(applyTo in PAT_APPLY_IDS)) throw new Error(`Invalid PAT applyTo "${String(applyTo)}"`);
+  const countVal = opts.count ?? 0;
+  const incVal = opts.increment ?? 1;
+  if (!Number.isInteger(countVal) || !Number.isInteger(incVal)) {
+    throw new Error('patLabel count and increment must be integers');
+  }
+  const targets: { x: number; y: number }[] = [...(opts.points ?? [])];
+  if (opts.series) {
+    const cnt = opts.series.count;
+    if (!Number.isInteger(cnt) || cnt < 1 || cnt > 40) {
+      throw new Error('patLabel series.count must be 1..40');
+    }
+    const dx = opts.series.dx ?? 0;
+    const dy = opts.series.dy ?? 0;
+    for (let i = 0; i < cnt; i++) {
+      targets.push({
+        x: Math.round(opts.series.startX + i * dx),
+        y: Math.round(opts.series.startY + i * dy),
+      });
+    }
+  }
+  if (applyTo === 'On Click' && (!targets.length || targets.length > 40)) {
+    throw new Error('patLabel with applyTo="On Click" requires 1..40 target points');
+  }
+  const s = snapshotTarget(snapshotId);
+  for (const pt of targets) assertSafeCanvasPoint(pt.x, pt.y, s.bounds);
+  noDialog(await inspect(s.pid, 'dialogs'));
+  pipelineSelectionMode.delete(s.pid);
+  await proteusMenu(s.pid, 'invoke', 'Property Assignment Tool');
+  const opened = await pollState(
+    () => inspect(s.pid, 'dialogs'),
+    (d) => d.controls.some((c) => c.class === '#32770' && c.enabled),
+    2000,
+    40,
+  );
+  if (!opened.matched) throw new Error('Property Assignment Tool dialog did not open');
+  let clicked = 0;
+  let failure: string | undefined;
+  try {
+    // Select Action & Apply To first so Count/Increment edits are enabled when action === 'Assign'
+    await desktop('click_control', { pid: s.pid, automationId: PAT_ACTION_IDS[action], class: 'Button' });
+    await desktop('click_control', { pid: s.pid, automationId: PAT_APPLY_IDS[applyTo], class: 'Button' });
+    const sRes = await desktop('set_value', {
+      pid: s.pid,
+      automationId: '257',
+      class: 'Edit',
+      value: propStr,
+    });
+    if (!sRes.verified) throw new Error(`PAT String readback failed: ${String(sRes.value)}`);
+    if (action === 'Assign') {
+      const cRes = await desktop('set_value', {
+        pid: s.pid,
+        automationId: '1025',
+        class: 'Edit',
+        value: String(countVal),
+      });
+      if (!cRes.verified) throw new Error(`PAT Count readback failed: ${String(cRes.value)}`);
+      const iRes = await desktop('set_value', {
+        pid: s.pid,
+        automationId: '1281',
+        class: 'Edit',
+        value: String(incVal),
+      });
+      if (!iRes.verified) throw new Error(`PAT Increment readback failed: ${String(iRes.value)}`);
+    }
+    await desktop('invoke', { pid: s.pid, automationId: '1', name: 'OK', class: 'Button' });
+    const closed = await pollState(
+      () => inspect(s.pid, 'dialogs'),
+      (d) => dialogsClosed(d),
+      2000,
+      40,
+    );
+    if (!closed.matched) throw new Error('Property Assignment Tool dialog did not close after OK');
+    if (applyTo === 'On Click' && targets.length > 0) {
+      const actions: BatchAction[] = targets.map((pt) => ({
+        kind: 'click',
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        double: false,
+      }));
+      const bRes = await batch(snapshotId, actions, opts.settleMs ?? 30, false, {
+        returnImage: false,
+      });
+      clicked = bRes.completed ?? 0;
+      if (bRes.partial) failure = bRes.failure;
+    }
+  } finally {
+    await keys('{ESC}', s.pid).catch(() => {});
+    await restoreSelectionMode(s.pid);
+  }
+  return {
+    snapshotId,
+    propertyString: propStr,
+    action,
+    applyTo,
+    clicked,
+    total: targets.length,
+    verified: !failure && (applyTo !== 'On Click' || clicked === targets.length),
+    ...(failure ? { failure } : {}),
   };
 }
 
@@ -3534,6 +3804,7 @@ export type PipelineStep = {
     | 'place_terminals'
     | 'place_components'
     | 'label_wires'
+    | 'pat_label'
     | 'wire_bus_pins'
     | 'connect_bus'
     | 'block_move'
@@ -3562,142 +3833,157 @@ export async function pipeline(opts: {
   let curPid = opts.pid;
   let curSnapshotId = opts.snapshotId;
   const results: any[] = [];
-  for (let i = 0; i < opts.steps.length; i++) {
-    const step = opts.steps[i];
-    const a: any = { ...(step.args ?? {}) };
-    if (curPid && !a.pid) a.pid = curPid;
-    let res: any;
-    const needSnap = () => {
-      if (a.snapshotId) return a.snapshotId as string;
-      if (curSnapshotId) return curSnapshotId;
-      throw new Error(`Pipeline step ${i} (${step.tool}) requires a snapshotId`);
-    };
-    try {
-      switch (step.tool) {
-        case 'open_project':
-          if (typeof a.file !== 'string' || !a.file.trim()) {
-            throw new Error('pipeline open_project requires a string file path');
+  const prevTracking = pipelineModeTracking;
+  pipelineModeTracking = true;
+  try {
+    for (let i = 0; i < opts.steps.length; i++) {
+      const step = opts.steps[i];
+      const a: any = { ...(step.args ?? {}) };
+      if (curPid && !a.pid) a.pid = curPid;
+      let res: any;
+      const needSnap = () => {
+        if (a.snapshotId) return a.snapshotId as string;
+        if (curSnapshotId) return curSnapshotId;
+        throw new Error(`Pipeline step ${i} (${step.tool}) requires a snapshotId`);
+      };
+      try {
+        switch (step.tool) {
+          case 'open_project':
+            if (typeof a.file !== 'string' || !a.file.trim()) {
+              throw new Error('pipeline open_project requires a string file path');
+            }
+            if (a.closeExisting !== undefined && typeof a.closeExisting !== 'boolean') {
+              throw new Error('pipeline open_project closeExisting must be a boolean');
+            }
+            if (
+              a.autoRecovery !== undefined &&
+              !['yes', 'no', 'prompt'].includes(String(a.autoRecovery))
+            ) {
+              throw new Error('pipeline open_project autoRecovery must be "yes", "no", or "prompt"');
+            }
+            res = await openProteus(a.file, {
+              autoRecovery: a.autoRecovery,
+              closeExisting: a.closeExisting === true,
+            });
+            pipelineSelectionMode.clear();
+            break;
+          case 'status':
+            res = await proteusStatus(a.pid);
+            break;
+          case 'view':
+            res = await proteusView(a);
+            break;
+          case 'setup_sheet':
+            res = await setupSheet(a);
+            break;
+          case 'delete_items':
+            res = await deleteItems(needSnap(), a.items, a);
+            break;
+          case 'place_terminals':
+            res = await placeTerminals(needSnap(), a);
+            break;
+          case 'place_components':
+            res = await placeComponents(needSnap(), a);
+            break;
+          case 'label_wires':
+            res = await labelWires(needSnap(), a.items, a.settleMs, a.series);
+            break;
+          case 'pat_label':
+            res = await patLabel(needSnap(), a);
+            break;
+          case 'wire_bus_pins':
+            res = await wireBusPins(needSnap(), a);
+            break;
+          case 'connect_bus':
+            res = await connectBus(needSnap(), a);
+            break;
+          case 'block_move':
+            res = await blockMove(needSnap(), a);
+            break;
+          case 'edit_properties_batch':
+            res = await editPropertiesBatch(a);
+            break;
+          case 'set_properties_at':
+            res = await setComponentPropertiesAt(needSnap(), a.x, a.y, a.properties);
+            break;
+          case 'draw_box':
+            res = await drawGraphicsBox(needSnap(), a.boxes, a);
+            break;
+          case 'build_testbench':
+            res = await buildTestbench(needSnap(), a);
+            break;
+          case 'replace_scattered_inputs':
+            res = await replaceScatteredInputs(needSnap(), a);
+            break;
+          case 'audit_circuit':
+            res = await auditCircuit(a.pid, a);
+            break;
+          case 'simulation': {
+            const simAction = a.action ?? 'status';
+            if (!['start', 'pause', 'stop', 'status'].includes(String(simAction))) {
+              throw new Error(
+                `pipeline simulation action must be start|pause|stop|status (got "${String(simAction)}")`,
+              );
+            }
+            res = await simulation(simAction, a.pid, false);
+            break;
           }
-          if (a.closeExisting !== undefined && typeof a.closeExisting !== 'boolean') {
-            throw new Error('pipeline open_project closeExisting must be a boolean');
+          case 'sim_test':
+            res = await simTest({ ...a, snapshotId: a.snapshotId ?? curSnapshotId });
+            break;
+          case 'read_logs':
+            res = await logs(a.pid, a.openSimLog !== false, {
+              titlePattern: a.titlePattern,
+              saveImage: a.saveImage,
+            });
+            break;
+          case 'save_project':
+            if (typeof a.file !== 'string' || !a.file.trim()) {
+              throw new Error('pipeline save_project requires a string file path');
+            }
+            if (a.allowOriginal !== undefined && typeof a.allowOriginal !== 'boolean') {
+              throw new Error('pipeline save_project allowOriginal must be a boolean');
+            }
+            res = await saveProject(a.file, a.pid, a.allowOriginal === true);
+            break;
+          case 'wait': {
+            const rawMs = a.ms === undefined ? 100 : Number(a.ms);
+            if (!Number.isFinite(rawMs)) {
+              throw new Error('pipeline wait ms must be a finite number');
+            }
+            const ms = Math.max(10, Math.min(5000, Math.round(rawMs)));
+            await delay(ms);
+            res = { waitedMs: ms, verified: true };
+            break;
           }
-          if (
-            a.autoRecovery !== undefined &&
-            !['yes', 'no', 'prompt'].includes(String(a.autoRecovery))
-          ) {
-            throw new Error('pipeline open_project autoRecovery must be "yes", "no", or "prompt"');
-          }
-          res = await openProteus(a.file, {
-            autoRecovery: a.autoRecovery,
-            closeExisting: a.closeExisting === true,
-          });
-          break;
-        case 'status':
-          res = await proteusStatus(a.pid);
-          break;
-        case 'view':
-          res = await proteusView(a);
-          break;
-        case 'setup_sheet':
-          res = await setupSheet(a);
-          break;
-        case 'delete_items':
-          res = await deleteItems(needSnap(), a.items, a);
-          break;
-        case 'place_terminals':
-          res = await placeTerminals(needSnap(), a);
-          break;
-        case 'place_components':
-          res = await placeComponents(needSnap(), a);
-          break;
-        case 'label_wires':
-          res = await labelWires(needSnap(), a.items, a.settleMs, a.series);
-          break;
-        case 'wire_bus_pins':
-          res = await wireBusPins(needSnap(), a);
-          break;
-        case 'connect_bus':
-          res = await connectBus(needSnap(), a);
-          break;
-        case 'block_move':
-          res = await blockMove(needSnap(), a);
-          break;
-        case 'edit_properties_batch':
-          res = await editPropertiesBatch(a);
-          break;
-        case 'set_properties_at':
-          res = await setComponentPropertiesAt(needSnap(), a.x, a.y, a.properties);
-          break;
-        case 'draw_box':
-          res = await drawGraphicsBox(needSnap(), a.boxes, a);
-          break;
-        case 'build_testbench':
-          res = await buildTestbench(needSnap(), a);
-          break;
-        case 'replace_scattered_inputs':
-          res = await replaceScatteredInputs(needSnap(), a);
-          break;
-        case 'audit_circuit':
-          res = await auditCircuit(a.pid, a);
-          break;
-        case 'simulation': {
-          const simAction = a.action ?? 'status';
-          if (!['start', 'pause', 'stop', 'status'].includes(String(simAction))) {
-            throw new Error(
-              `pipeline simulation action must be start|pause|stop|status (got "${String(simAction)}")`,
-            );
-          }
-          res = await simulation(simAction, a.pid, false);
-          break;
+          default:
+            throw new Error(`Unknown pipeline tool "${(step as any).tool}"`);
         }
-        case 'sim_test':
-          res = await simTest({ ...a, snapshotId: a.snapshotId ?? curSnapshotId });
-          break;
-        case 'read_logs':
-          res = await logs(a.pid, a.openSimLog !== false);
-          break;
-        case 'save_project':
-          if (typeof a.file !== 'string' || !a.file.trim()) {
-            throw new Error('pipeline save_project requires a string file path');
-          }
-          if (a.allowOriginal !== undefined && typeof a.allowOriginal !== 'boolean') {
-            throw new Error('pipeline save_project allowOriginal must be a boolean');
-          }
-          res = await saveProject(a.file, a.pid, a.allowOriginal === true);
-          break;
-        case 'wait': {
-          const rawMs = a.ms === undefined ? 100 : Number(a.ms);
-          if (!Number.isFinite(rawMs)) {
-            throw new Error('pipeline wait ms must be a finite number');
-          }
-          const ms = Math.max(10, Math.min(5000, Math.round(rawMs)));
-          await delay(ms);
-          res = { waitedMs: ms, verified: true };
-          break;
+      } catch (e) {
+        if (curPid) pipelineSelectionMode.delete(curPid);
+        results.push({ step: i, tool: step.tool, ok: false, error: e instanceof Error ? e.message : String(e) });
+        return { ok: false, completed: i, total: opts.steps.length, failedAt: i, pid: curPid, snapshotId: curSnapshotId, results };
+      }
+      if (res?.pid) {
+        if (curPid && res.pid !== curPid && !res?.snapshotId) {
+          curSnapshotId = undefined;
         }
-        default:
-          throw new Error(`Unknown pipeline tool "${(step as any).tool}"`);
+        curPid = res.pid;
       }
-    } catch (e) {
-      results.push({ step: i, tool: step.tool, ok: false, error: e instanceof Error ? e.message : String(e) });
-      return { ok: false, completed: i, total: opts.steps.length, failedAt: i, pid: curPid, snapshotId: curSnapshotId, results };
-    }
-    if (res?.pid) {
-      if (curPid && res.pid !== curPid && !res?.snapshotId) {
-        curSnapshotId = undefined;
+      if (res?.snapshotId) curSnapshotId = res.snapshotId;
+      const stepOk =
+        res?.verified !== false &&
+        res?.passed !== false &&
+        (step.tool !== 'audit_circuit' || a.failOnAuditError === false || res?.ok !== false) &&
+        (res?.failedAt === undefined || res?.failedAt === -1);
+      results.push({ step: i, tool: step.tool, ok: stepOk, result: res });
+      if (!stepOk) {
+        return { ok: false, completed: i, total: opts.steps.length, failedAt: i, pid: curPid, snapshotId: curSnapshotId, results };
       }
-      curPid = res.pid;
     }
-    if (res?.snapshotId) curSnapshotId = res.snapshotId;
-    const stepOk =
-      res?.verified !== false &&
-      res?.passed !== false &&
-      (step.tool !== 'audit_circuit' || a.failOnAuditError === false || res?.ok !== false) &&
-      (res?.failedAt === undefined || res?.failedAt === -1);
-    results.push({ step: i, tool: step.tool, ok: stepOk, result: res });
-    if (!stepOk) {
-      return { ok: false, completed: i, total: opts.steps.length, failedAt: i, pid: curPid, snapshotId: curSnapshotId, results };
-    }
+    return { ok: true, completed: opts.steps.length, total: opts.steps.length, failedAt: -1, pid: curPid, snapshotId: curSnapshotId, results };
+  } finally {
+    pipelineModeTracking = prevTracking;
+    if (!prevTracking) pipelineSelectionMode.clear();
   }
-  return { ok: true, completed: opts.steps.length, total: opts.steps.length, failedAt: -1, pid: curPid, snapshotId: curSnapshotId, results };
 }

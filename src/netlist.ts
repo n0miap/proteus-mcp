@@ -281,11 +281,82 @@ function formatEngineering(value: number, unit: string): string {
   return `${value.toPrecision(3)}${unit}`;
 }
 
+export type RequiredIcNets = {
+  ref: string;
+  nets: string[];
+};
+
 export type AuditNetlistOptions = {
   focusRefs?: string[];
   compact?: boolean;
   previous?: Netlist;
+  requiredNets?: RequiredIcNets[];
+  ignoreIsolated?: string[];
 };
+
+function expandPinPattern(pattern: string): string[] {
+  const s = pattern.trim().toUpperCase();
+  const range = s.match(/^([A-Z0-9_:-]+)\.((?:[A-Z0-9_~$-]*[^0-9])?)(\d+)\.\.(?:\2)?(\d+)$/);
+  if (!range) return [s];
+  const [, ref, p1, aStr, bStr] = range;
+  const a = Number(aStr);
+  const b = Number(bStr);
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || Math.abs(b - a) > 64) return [s];
+  const pad =
+    aStr.length > 1 && aStr.startsWith('0')
+      ? aStr.length
+      : bStr.length > 1 && bStr.startsWith('0')
+        ? bStr.length
+        : 0;
+  const step = a <= b ? 1 : -1;
+  const out: string[] = [];
+  for (let i = a; step > 0 ? i <= b : i >= b; i += step) {
+    out.push(`${ref}.${p1}${pad > 0 ? String(i).padStart(pad, '0') : String(i)}`);
+  }
+  return out;
+}
+
+function expandNetNames(specs: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of specs) {
+    const s = raw.trim();
+    const m = s.match(/^(.*?[^0-9])?(\d+)\.\.(?:\1)?(\d+)$/);
+    if (!m) {
+      out.push(s);
+      continue;
+    }
+    const [, p1Raw, aStr, bStr] = m;
+    const p1 = p1Raw ?? '';
+    const a = Number(aStr);
+    const b = Number(bStr);
+    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || Math.abs(b - a) > 64) {
+      out.push(s);
+      continue;
+    }
+    const step = a <= b ? 1 : -1;
+    const pad =
+      aStr.length > 1 && aStr.startsWith('0')
+        ? aStr.length
+        : bStr.length > 1 && bStr.startsWith('0')
+          ? bStr.length
+          : 0;
+    for (let i = a; step > 0 ? i <= b : i >= b; i += step) {
+      out.push(`${p1}${pad > 0 ? String(i).padStart(pad, '0') : String(i)}`);
+    }
+  }
+  return out;
+}
+
+function getIsolatedPinSet(nl: Netlist): Set<string> {
+  const power = new Set(nl.powerNets ?? []);
+  const iso = new Set<string>();
+  for (const [net, nodes] of Object.entries(nl.nets)) {
+    if (!power.has(net) && nodes.length === 1) {
+      iso.add(`${nodes[0][0]}.${nodes[0][1]}`);
+    }
+  }
+  return iso;
+}
 
 export function diffNetlists(previous: Netlist, current: Netlist) {
   const prevParts = new Set(Object.keys(previous.parts));
@@ -309,13 +380,28 @@ export function diffNetlists(previous: Netlist, current: Netlist) {
       changedNets.push({ net, addedPins, removedPins });
     }
   }
-  return { addedParts, removedParts, addedNets, removedNets, changedNets };
+  const prevIso = getIsolatedPinSet(previous);
+  const currIso = getIsolatedPinSet(current);
+  const newIsolatedPins = [...currIso].filter((p) => !prevIso.has(p)).sort();
+  const resolvedIsolatedPins = [...prevIso].filter((p) => !currIso.has(p)).sort();
+  return {
+    addedParts,
+    removedParts,
+    addedNets,
+    removedNets,
+    changedNets,
+    newIsolatedPins,
+    resolvedIsolatedPins,
+  };
 }
 
 export type AuditNetlistResult = {
   ok: boolean;
   bom?: { type: string; value: string; references: string[]; count: number }[];
   isolatedPins: { net: string; pin: string }[];
+  isolatedByRef: Record<string, string[]>;
+  ignoredIsolatedPins?: { net: string; pin: string }[];
+  missingRequiredNets?: { ref: string; net: string; reason: string }[];
   unconnectedParts: string[];
   singlePinParts?: string[];
   powerNets?: { net: string; pinCount: number }[];
@@ -332,6 +418,8 @@ export type AuditNetlistResult = {
     netCount: number;
     powerNetCount: number;
     isolatedPinCount: number;
+    ignoredIsolatedPinCount: number;
+    missingRequiredNetCount: number;
     unconnectedPartCount: number;
     suspectedPowerShortCount: number;
     standardValueHintCount: number;
@@ -357,12 +445,28 @@ export function auditNetlist(netlist: Netlist, opts?: AuditNetlistOptions): Audi
   const pinCounts = new Map<string, number>();
   for (const ref of Object.keys(netlist.parts)) pinCounts.set(ref, 0);
 
+  const ignoreExact = new Set<string>();
+  const ignoreRefs = new Set<string>();
+  for (const raw of opts?.ignoreIsolated ?? []) {
+    const s = raw.trim().toUpperCase();
+    if (!s) continue;
+    if (s.endsWith('.*')) ignoreRefs.add(s.slice(0, -2));
+    else for (const p of expandPinPattern(s)) ignoreExact.add(p);
+  }
+  const isIgnoredPin = (ref: string, pinName: string) =>
+    ignoreRefs.has(ref.toUpperCase()) ||
+    ignoreExact.has(`${ref.toUpperCase()}.${pinName.toUpperCase()}`);
+
   const isolatedPins: { net: string; pin: string }[] = [];
+  const ignoredIsolatedPins: { net: string; pin: string }[] = [];
+  const isolatedByRefMap = new Map<string, string[]>();
   const powerNets: { net: string; pinCount: number }[] = [];
   const suspectedPowerShorts: { net: string; reason: string }[] = [];
   const focusedNets: Record<string, string[]> = {};
+  const netsUpper = new Map<string, [string, string][]>();
 
   for (const [net, nodes] of Object.entries(netlist.nets)) {
+    netsUpper.set(net.toUpperCase(), nodes);
     for (const [ref] of nodes) {
       pinCounts.set(ref, (pinCounts.get(ref) ?? 0) + 1);
     }
@@ -383,7 +487,34 @@ export function auditNetlist(netlist: Netlist, opts?: AuditNetlistOptions): Audi
         });
       }
     } else if (nodes.length === 1 && inFocus(nodes[0][0])) {
-      isolatedPins.push({ net, pin: `${nodes[0][0]}.${nodes[0][1]}` });
+      const [ref, pinName] = nodes[0];
+      if (isIgnoredPin(ref, pinName)) {
+        ignoredIsolatedPins.push({ net, pin: `${ref}.${pinName}` });
+      } else {
+        isolatedPins.push({ net, pin: `${ref}.${pinName}` });
+        let arr = isolatedByRefMap.get(ref);
+        if (!arr) {
+          arr = [];
+          isolatedByRefMap.set(ref, arr);
+        }
+        arr.push(pinName);
+      }
+    }
+  }
+  const isolatedByRef: Record<string, string[]> = {};
+  for (const ref of [...isolatedByRefMap.keys()].sort()) {
+    isolatedByRef[ref] = isolatedByRefMap.get(ref)!.sort();
+  }
+  const missingRequiredNets: { ref: string; net: string; reason: string }[] = [];
+  for (const req of opts?.requiredNets ?? []) {
+    const refUpper = req.ref.trim().toUpperCase();
+    for (const netName of expandNetNames(req.nets)) {
+      const nodes = netsUpper.get(netName.toUpperCase());
+      if (!nodes) {
+        missingRequiredNets.push({ ref: req.ref, net: netName, reason: 'net_not_found' });
+      } else if (!nodes.some(([r]) => r.toUpperCase() === refUpper)) {
+        missingRequiredNets.push({ ref: req.ref, net: netName, reason: 'ref_not_connected_to_net' });
+      }
     }
   }
 
@@ -440,6 +571,8 @@ export function auditNetlist(netlist: Netlist, opts?: AuditNetlistOptions): Audi
     netCount: Object.keys(netlist.nets).length,
     powerNetCount: powerNets.length,
     isolatedPinCount: isolatedPins.length,
+    ignoredIsolatedPinCount: ignoredIsolatedPins.length,
+    missingRequiredNetCount: missingRequiredNets.length,
     unconnectedPartCount: unconnectedParts.length,
     suspectedPowerShortCount: suspectedPowerShorts.length,
     standardValueHintCount: standardValueHints.length,
@@ -447,7 +580,8 @@ export function auditNetlist(netlist: Netlist, opts?: AuditNetlistOptions): Audi
   const ok =
     suspectedPowerShorts.length === 0 &&
     unconnectedParts.length === 0 &&
-    isolatedPins.length === 0;
+    isolatedPins.length === 0 &&
+    missingRequiredNets.length === 0;
   const diff = opts?.previous ? diffNetlists(opts.previous, netlist) : undefined;
 
   if (opts?.compact) {
@@ -456,7 +590,10 @@ export function auditNetlist(netlist: Netlist, opts?: AuditNetlistOptions): Audi
       summary,
       suspectedPowerShorts,
       unconnectedParts: unconnectedParts.sort(),
+      isolatedByRef,
       isolatedPins,
+      ...(ignoredIsolatedPins.length ? { ignoredIsolatedPins } : {}),
+      ...(missingRequiredNets.length ? { missingRequiredNets } : {}),
       ...(singlePinParts.length ? { singlePinParts: singlePinParts.sort() } : {}),
       ...(standardValueHints.length ? { standardValueHints } : {}),
       ...(focusSet ? { focusedNets } : {}),
@@ -467,7 +604,10 @@ export function auditNetlist(netlist: Netlist, opts?: AuditNetlistOptions): Audi
   return {
     ok,
     bom,
+    isolatedByRef,
     isolatedPins,
+    ...(ignoredIsolatedPins.length ? { ignoredIsolatedPins } : {}),
+    ...(missingRequiredNets.length ? { missingRequiredNets } : {}),
     unconnectedParts: unconnectedParts.sort(),
     singlePinParts: singlePinParts.sort(),
     powerNets: powerNets.sort((a, b) => a.net.localeCompare(b.net)),
