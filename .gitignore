@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.npm-cache/
+artifacts/
+*.bak.*
+config.json
+*.log
+.env
+.env.*
+!.env.example
+releases/
+tools/
+undefined/
+config.json.backup-*
+*.before-*.bak
+examples/*.pdsprj
+examples/*.dsn
+examples/*.SDF
+examples/*.sdf
+examples/*.pdsbak
+examples/Last Loaded*.pdsprj
+examples/Project Backups/

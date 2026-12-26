@@ -1,0 +1,225 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { ROOT } from '../src/common.js';
+import {
+  stateFromMenus,
+  listComponentProperties,
+  cloneProject,
+  validateFirmwareFile,
+  assertSweepAllowed,
+} from '../src/proteus.js';
+import type { Inspection } from '../src/desktop.js';
+
+const testRoot = process.env.EDA_MCP_TEST_ROOT || path.join(ROOT, 'examples');
+
+test('stateFromMenus accurately reads Proteus 8.17 English menu states', () => {
+  const mk = (runEnabled: boolean, pauseEnabled: boolean, stopEnabled: boolean) => [
+    {
+      name: 'Start VSM Debugging\tCtrl+F12',
+      enabled: true,
+      command: 579,
+      path: '',
+      checked: false,
+    },
+    {
+      name: 'Pause VSM Debugging\tPause',
+      enabled: pauseEnabled,
+      command: 581,
+      path: '',
+      checked: false,
+    },
+    {
+      name: 'Stop VSM Debugging\tShift+Pause',
+      enabled: stopEnabled,
+      command: 582,
+      path: '',
+      checked: false,
+    },
+    { name: 'Run Simulation\tF12', enabled: runEnabled, command: 576, path: '', checked: false },
+  ];
+  assert.equal(stateFromMenus(mk(true, false, false)), 'stopped');
+  assert.equal(stateFromMenus(mk(false, true, true)), 'running');
+  assert.equal(stateFromMenus(mk(true, false, true)), 'paused');
+});
+
+test('listComponentProperties handles 125% DPI slight Y offset and ignores separators', () => {
+  const s: Inspection = {
+    pid: 1,
+    title: 'Edit Component',
+    bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    controls: [
+      {
+        name: 'Part Reference:',
+        automationId: '256',
+        type: 'ControlType.Text',
+        class: 'Static',
+        value: null,
+        enabled: true,
+        offscreen: false,
+        x: 643,
+        y: 322,
+        width: 150,
+        height: 24,
+      },
+      {
+        name: 'Component Value:',
+        automationId: '512',
+        type: 'ControlType.Text',
+        class: 'Static',
+        value: null,
+        enabled: true,
+        offscreen: false,
+        x: 643,
+        y: 350,
+        width: 150,
+        height: 24,
+      },
+      {
+        name: 'Internal Resistance:',
+        automationId: '3328',
+        type: 'ControlType.Text',
+        class: 'Static',
+        value: null,
+        enabled: true,
+        offscreen: false,
+        x: 643,
+        y: 418,
+        width: 150,
+        height: 23,
+      },
+      {
+        name: 'Other Properties:',
+        automationId: '1024',
+        type: 'ControlType.Text',
+        class: 'Static',
+        value: null,
+        enabled: true,
+        offscreen: false,
+        x: 643,
+        y: 456,
+        width: 512,
+        height: 16,
+      },
+      {
+        name: '?=VDIVIDER,,B,0,L,-',
+        automationId: '2048',
+        type: 'ControlType.Text',
+        class: 'Static',
+        value: null,
+        enabled: true,
+        offscreen: false,
+        x: 1147,
+        y: 322,
+        width: 2,
+        height: 394,
+      },
+      {
+        name: '',
+        automationId: '257',
+        type: 'ControlType.Edit',
+        class: 'Edit',
+        value: 'B1',
+        enabled: true,
+        offscreen: false,
+        x: 801,
+        y: 322,
+        width: 232,
+        height: 24,
+      },
+      {
+        name: '',
+        automationId: '513',
+        type: 'ControlType.Edit',
+        class: 'Edit',
+        value: '12V',
+        enabled: true,
+        offscreen: false,
+        x: 801,
+        y: 350,
+        width: 232,
+        height: 24,
+      },
+      {
+        name: '',
+        automationId: '3329',
+        type: 'ControlType.Edit',
+        class: 'Edit',
+        value: '0.001',
+        enabled: true,
+        offscreen: false,
+        x: 801,
+        y: 415,
+        width: 232,
+        height: 24,
+      },
+      {
+        name: '',
+        automationId: '1025',
+        type: 'ControlType.Edit',
+        class: 'Edit',
+        value: 'RINT=1',
+        enabled: true,
+        offscreen: false,
+        x: 643,
+        y: 476,
+        width: 491,
+        height: 172,
+      },
+    ],
+  };
+  assert.deepEqual(listComponentProperties(s), [
+    { label: 'Part Reference', value: 'B1', automationId: '257', class: 'Edit' },
+    { label: 'Component Value', value: '12V', automationId: '513', class: 'Edit' },
+    { label: 'Internal Resistance', value: '0.001', automationId: '3329', class: 'Edit' },
+    { label: 'Other Properties', value: 'RINT=1', automationId: '1025', class: 'Edit' },
+  ]);
+});
+
+test('cloneProject creates timestamped copy inside allowedRoots without touching source', async () => {
+  await fs.mkdir(testRoot, { recursive: true });
+  const src = path.join(testRoot, 'clone_src.pdsprj');
+  await fs.writeFile(src, 'proteus-dummy');
+  let cloned = '';
+  try {
+    const res = await cloneProject(src, 'ai_exp', false);
+    cloned = res.clone;
+    assert.match(path.basename(cloned), /^clone_src_ai_exp_\d{8}-\d{6}\.pdsprj$/);
+    assert.equal(await fs.readFile(cloned, 'utf8'), 'proteus-dummy');
+    assert.equal(await fs.readFile(src, 'utf8'), 'proteus-dummy');
+    await assert.rejects(cloneProject(src, '../bad', false), /Invalid suffix/);
+    await assert.rejects(cloneProject(path.join(ROOT, 'package.json'), 'ai_exp', false), /outside/);
+  } finally {
+    await fs.unlink(src).catch(() => {});
+    if (cloned) await fs.unlink(cloned).catch(() => {});
+  }
+});
+
+test('validateFirmwareFile accepts valid HEX/ELF and rejects bad content or paths', async () => {
+  await fs.mkdir(testRoot, { recursive: true });
+  const goodHex = path.join(testRoot, 'good.hex');
+  const badHex = path.join(testRoot, 'bad.hex');
+  const goodElf = path.join(testRoot, 'good.elf');
+  await fs.writeFile(goodHex, ':00000001FF\n');
+  await fs.writeFile(badHex, 'not-intel-hex');
+  await fs.writeFile(goodElf, Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+  try {
+    const r = await validateFirmwareFile(goodHex);
+    assert.equal(r.source, 'direct_file');
+    assert.equal(r.sha256.length, 64);
+    assert.equal((await validateFirmwareFile(goodElf)).size, 4);
+    await assert.rejects(validateFirmwareFile(badHex), /Intel HEX/);
+    await assert.rejects(validateFirmwareFile(path.join(ROOT, 'package.json')), /outside/);
+  } finally {
+    for (const f of [goodHex, badHex, goodElf]) await fs.unlink(f).catch(() => {});
+  }
+});
+
+test('assertSweepAllowed protects original projects unless explicitly overridden', () => {
+  assert.throws(() => assertSweepAllowed('C:/Projects/lab1.pdsprj', false), /Refusing/);
+  assert.doesNotThrow(() =>
+    assertSweepAllowed('C:/Projects/lab1_ai_exp_20261226-200000.pdsprj', false),
+  );
+  assert.doesNotThrow(() => assertSweepAllowed('C:/Projects/lab1.pdsprj', true));
+});

@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "proteus-mcp": {
+      "command": "node",
+      "args": [
+        "C:\\Projects\\proteus-mcp\\dist\\src\\server.js",
+        "proteus"
+      ]
+    },
+    "keil-mcp-optional": {
+      "disabled": true,
+      "command": "node",
+      "args": [
+        "C:\\Projects\\proteus-mcp\\dist\\src\\server.js",
+        "keil"
+      ]
+    }
+  }
+}

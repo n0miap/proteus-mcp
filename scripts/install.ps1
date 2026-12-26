@@ -1,0 +1,12 @@
+param()
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot -Parent
+Push-Location $root
+try {
+ & npm.cmd ci --cache (Join-Path $root '.npm-cache') --no-audit --no-fund
+ if($LASTEXITCODE){throw 'Dependency installation failed'}
+ & npm.cmd run build
+ if($LASTEXITCODE){throw 'Build failed'}
+ & npm.cmd test
+ if($LASTEXITCODE){throw 'Tests failed'}
+} finally {Pop-Location}

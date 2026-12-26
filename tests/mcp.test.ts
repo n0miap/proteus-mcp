@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ROOT } from '../src/common.js';
+for (const app of ['keil', 'proteus'])
+  test(`${app}: real stdio handshake, tools and call`, async () => {
+    const client = new Client({ name: 'integration-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(ROOT, 'dist/src/server.js'), app],
+      stderr: 'pipe',
+      env: process.env.EDA_MCP_CONFIG ? { EDA_MCP_CONFIG: process.env.EDA_MCP_CONFIG } : undefined,
+    });
+    try {
+      await client.connect(transport);
+      const list = await client.listTools();
+      assert.ok(list.tools.length >= 6);
+      assert.equal(new Set(list.tools.map((t) => t.name)).size, list.tools.length);
+      if (app === 'proteus') {
+        assert.ok(list.tools.some((t) => t.name === 'proteus_batch_actions'));
+        const batch = list.tools.find((t) => t.name === 'proteus_batch_actions')!;
+        assert.equal((batch.inputSchema.properties!.settleMs as any).default, 60);
+        assert.equal((batch.inputSchema.properties!.settleMs as any).minimum, 20);
+        const click = list.tools.find((t) => t.name === 'proteus_click')!;
+        assert.equal((click.inputSchema.properties!.inspectAfter as any).default, false);
+        const shot = list.tools.find((t) => t.name === 'proteus_screenshot')!;
+        assert.equal((shot.inputSchema.properties!.captureMode as any).default, 'window');
+        const invalidMode = await client.callTool({
+          name: 'proteus_screenshot',
+          arguments: { captureMode: 'invalid' },
+        });
+        assert.equal(invalidMode.isError, true);
+        for (const expectedTool of [
+          'proteus_export_netlist',
+          'proteus_verify_connections',
+          'proteus_audit_circuit',
+          'proteus_clone_project',
+          'proteus_read_component',
+          'proteus_set_component_properties',
+          'proteus_parameter_sweep',
+        ]) {
+          assert.ok(
+            list.tools.some((t) => t.name === expectedTool),
+            `Missing ${expectedTool}`,
+          );
+        }
+        const batchSchema = list.tools.find((t) => t.name === 'proteus_batch_actions')!;
+        assert.equal((batchSchema.inputSchema.properties!.actions as any).maxItems, 40);
+        const bothFw = await client.callTool({
+          name: 'proteus_set_firmware',
+          arguments: {
+            projectFile: path.join(ROOT, 'package.json'),
+            reference: 'U1',
+            buildId: '00000000-0000-4000-8000-000000000000',
+            firmwareFile: path.join(ROOT, 'package.json'),
+          },
+        });
+        assert.equal(bothFw.isError, true);
+        const bad = await client.callTool({
+          name: 'proteus_batch_actions',
+          arguments: {
+            snapshotId: '00000000-0000-4000-8000-000000000000',
+            actions: [{ kind: 'escape' }],
+          },
+        });
+        assert.equal(bad.isError, true);
+      }
+      const r = await client.callTool({ name: `${app}_installation_check`, arguments: {} });
+      assert.notEqual(r.isError, true);
+      const invalid = await client.callTool({
+        name: app === 'keil' ? 'keil_read_project' : 'proteus_open_project',
+        arguments: { file: path.join(ROOT, 'package.json') },
+      });
+      assert.equal(invalid.isError, true);
+    } finally {
+      await client.close();
+    }
+  });
