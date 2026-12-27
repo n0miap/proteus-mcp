@@ -23,7 +23,7 @@ Verified directly against **Proteus 8.17 Professional (English, 125% DPI, Window
 | `74LS32` | Quad 2-in OR (DIL14) | Gate symbol | `24–28 × 8` | `A, B, Y` |
 | `74LS86` | Quad 2-in XOR (DIL14) | Gate symbol | `24–28 × 8` | `A, B, Y` |
 | `74LS74` | Dual D Flip-Flop (DIL14) | `6 × 6` | `24 × 16` | `$Q$, R, S` (`R`/`S` have **NO** `$`) |
-| `74LS138` | 3-to-8 Decoder (DIL16) | `6 × 10` | `26 × 20` | `E1, E2, E3, Y0..Y7` (**NO** `$`) |
+| `74LS138` | 3-to-8 Decoder (DIL16) | `6 × 9` | `26 × 20` | `E1(r+6), E2(r+7), E3(r+8), Y0..Y7` (**NO** `$`) |
 | `74LS153` | Dual 4:1 MUX (DIL16) | `6 × 15` | `26 × 24` | `1E, 2E` (**NO** `$`!) |
 | `74LS157` | Quad 2:1 MUX (DIL16) | `6 × 12` | `26 × 22` | `$A$/B, E` (`E` has **NO** `$`) |
 | `74LS161` | 4-bit Sync Counter (DIL16) | `6 × 12` | `26 × 22` | `LOAD, MR` (**NO** `$`) |
@@ -31,7 +31,7 @@ Verified directly against **Proteus 8.17 Professional (English, 125% DPI, Window
 | `74LS195` | 4-bit Shift Reg (DIL16) | `6 × 11` | `26 × 21` | **`K` is active-HIGH in Proteus!** (`S/$L$, $Q3$`) |
 | `74LS245` | Octal Bus Xceiver (DIL20) | `6 × 12` | `26 × 22` | `$CE$, AB/$BA$` (both have `$`) |
 | `74LS257` | Quad 2:1 Tri-State MUX | `6 × 12` | `26 × 22` | `$A$/B, $OE$` (order reversed vs `74LS157`!) |
-| `74LS283` | 4-bit Binary Adder (DIL16) | `6 × 11` | `26 × 21` | `A0..3, B0..3, C0, S0..3, C4` |
+| `74LS283` | 4-bit Binary Adder (DIL16) | `6 × 12` | `26 × 21` | `A0..3, B0..3, C0(r+11), S0..3, C4(r+11)` |
 | `6264` | 8K×8 SRAM (DIL28) | `8 × 19` | `30 × 28` | `$CE$, CS, $OE$, $WE$` |
 | `NE555` | 555 Timer (DIL08) | `6 × 10` | `22 × 18` | Explicit `VCC` (pin 8) & `GND` (pin 1) |
 | `LOGICSTATE` | Latched 0/1 Input | `~2.3 × 1.8` | `col 15 × row 3` | SDF pin: `Q0` (`STATE=0/1`) |
@@ -85,9 +85,9 @@ All 2-input gates (`74LS00`, `74LS02`, `74LS08`, `74LS32`, `74LS86`) share the s
 
 ## 4. MSI Combinational ICs (Decoders, MUXes, Adder)
 
-### `74LS138` — 3-to-8 Line Decoder (DIL16, `6 × 10` grids)
+### `74LS138` — 3-to-8 Line Decoder (DIL16, `6 × 9` grids)
 - **SDF Pins**: `A, B, C, E1, E2, E3, Y0..Y7` (hidden `GND, VCC`; **NO** `$` on active-LOW pins!).
-- **Left (`col=0`)**: `1|A (r+1)`, `2|B (r+2)`, `3|C (r+3)`, `[gap]`, `6|E1` (active-HIGH), `4|~E2` (active-LOW bubble), `5|~E3` (active-LOW bubble).
+- **Left (`col=0`)**: `1|A (r+1)`, `2|B (r+2)`, `3|C (r+3)`, `[gap r+4..+5]`, `6|E1 (r+6)` (active-HIGH), `4|~E2 (r+7)` (active-LOW bubble), `5|~E3 (r+8)` (active-LOW bubble).
 - **Right (`col=+6`)**: `15|Y0 (r+1)`, `14|Y1 (r+2)`, `13|Y2 (r+3)`, `12|Y3 (r+4)`, `11|Y4 (r+5)`, `10|Y5 (r+6)`, `9|Y6 (r+7)`, `7|Y7 (r+8)` (active-LOW bubbles).
 
 ### `74LS153` — Dual 4:1 Multiplexer (DIL16, `6 × 15` grids)
@@ -106,10 +106,10 @@ All 2-input gates (`74LS00`, `74LS02`, `74LS08`, `74LS32`, `74LS86`) share the s
   - ⚠️ **Order reversed vs `74LS157`!** On `74LS257`, pin **`15` (`~OE`) is ABOVE pin `1` (`~A/B`)**, and neither has a drawn bubble.
 - **Right (`col=+6`, unmirrored)**: `4|1Y (r+1)`, `[gap r+2]`, `7|2Y (r+3)`, `[gap r+4]`, `9|3Y (r+5)`, `[gap r+6]`, `12|4Y (r+7)`, `[r+8..+11 blank]`.
 
-### `74LS283` — 4-Bit Binary Full Adder (DIL16, `6 × 11` grids)
+### `74LS283` — 4-Bit Binary Full Adder (DIL16, `6 × 12` grids)
 - **SDF Pins**: `A0..A3, B0..B3, C0, S0..S3, C4` (hidden `GND, VCC`).
-- **Left (`col=0`)**: `5|A0 (r+1)`, `3|A1 (r+2)`, `14|A2 (r+3)`, `12|A3 (r+4)`, `[gap]`, `6|B0`, `2|B1`, `15|B2`, `11|B3`, `[gap]`, `7|C0`.
-- **Right (`col=+6`)**: `4|S0 (r+1)`, `1|S1 (r+2)`, `13|S2 (r+3)`, `10|S3 (r+4)`, `[gap]`, `9|C4`.
+- **Left (`col=0`)**: `5|A0 (r+1)`, `3|A1 (r+2)`, `14|A2 (r+3)`, `12|A3 (r+4)`, `[gap r+5]`, `6|B0 (r+6)`, `2|B1 (r+7)`, `15|B2 (r+8)`, `11|B3 (r+9)`, `[gap r+10]`, `7|C0 (r+11)`.
+- **Right (`col=+6`)**: `4|S0 (r+1)`, `1|S1 (r+2)`, `13|S2 (r+3)`, `10|S3 (r+4)`, `[gap r+5..+10]`, `9|C4 (r+11)`.
 
 ---
 

@@ -1,5 +1,5 @@
 {
-  "version": "2.5",
+  "version": "2.6",
   "source": "Proteus 8.17 Professional (English, 125% DPI, Windows)",
   "parts": [
     {
@@ -150,7 +150,7 @@
       "category": "msi",
       "package": "DIL16",
       "boxW": 6,
-      "boxH": 10,
+      "boxH": 9,
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 20,
@@ -159,9 +159,9 @@
         { "pin": 1, "name": "A", "sdfName": "A", "side": "left", "offset": 1 },
         { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 2 },
         { "pin": 3, "name": "C", "sdfName": "C", "side": "left", "offset": 3 },
-        { "pin": 6, "name": "E1", "sdfName": "E1", "side": "left", "offset": 5 },
-        { "pin": 4, "name": "~E2", "sdfName": "E2", "side": "left", "offset": 6, "activeLow": true, "bubble": true },
-        { "pin": 5, "name": "~E3", "sdfName": "E3", "side": "left", "offset": 7, "activeLow": true, "bubble": true },
+        { "pin": 6, "name": "E1", "sdfName": "E1", "side": "left", "offset": 6 },
+        { "pin": 4, "name": "~E2", "sdfName": "E2", "side": "left", "offset": 7, "activeLow": true, "bubble": true },
+        { "pin": 5, "name": "~E3", "sdfName": "E3", "side": "left", "offset": 8, "activeLow": true, "bubble": true },
         { "pin": 15, "name": "Y0", "sdfName": "Y0", "side": "right", "offset": 1, "activeLow": true, "bubble": true },
         { "pin": 14, "name": "Y1", "sdfName": "Y1", "side": "right", "offset": 2, "activeLow": true, "bubble": true },
         { "pin": 13, "name": "Y2", "sdfName": "Y2", "side": "right", "offset": 3, "activeLow": true, "bubble": true },
@@ -171,7 +171,7 @@
         { "pin": 9, "name": "Y6", "sdfName": "Y6", "side": "right", "offset": 7, "activeLow": true, "bubble": true },
         { "pin": 7, "name": "Y7", "sdfName": "Y7", "side": "right", "offset": 8, "activeLow": true, "bubble": true }
       ],
-      "quirks": ["E2, E3, and Y0..Y7 have NO $ overbar in SDF."]
+      "quirks": ["E2, E3, and Y0..Y7 have NO $ overbar in SDF. Measured live on Proteus 8.17: boxH=9, E1..E3 offsets are 6,7,8 (2-grid gap after C)."]
     },
     {
       "part": "74LS153",
@@ -262,7 +262,7 @@
       "category": "msi",
       "package": "DIL16",
       "boxW": 6,
-      "boxH": 11,
+      "boxH": 12,
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 21,
@@ -276,13 +276,14 @@
         { "pin": 2, "name": "B1", "sdfName": "B1", "side": "left", "offset": 7 },
         { "pin": 15, "name": "B2", "sdfName": "B2", "side": "left", "offset": 8 },
         { "pin": 11, "name": "B3", "sdfName": "B3", "side": "left", "offset": 9 },
-        { "pin": 7, "name": "C0", "sdfName": "C0", "side": "left", "offset": 10 },
+        { "pin": 7, "name": "C0", "sdfName": "C0", "side": "left", "offset": 11 },
         { "pin": 4, "name": "S0", "sdfName": "S0", "side": "right", "offset": 1 },
         { "pin": 1, "name": "S1", "sdfName": "S1", "side": "right", "offset": 2 },
         { "pin": 13, "name": "S2", "sdfName": "S2", "side": "right", "offset": 3 },
         { "pin": 10, "name": "S3", "sdfName": "S3", "side": "right", "offset": 4 },
-        { "pin": 9, "name": "C4", "sdfName": "C4", "side": "right", "offset": 6 }
-      ]
+        { "pin": 9, "name": "C4", "sdfName": "C4", "side": "right", "offset": 11 }
+      ],
+      "quirks": ["Measured live on Proteus 8.17: boxH=12, C0 and C4 both sit at offset 11."]
     },
     {
       "part": "74LS161",
@@ -367,7 +368,7 @@
         { "pin": 15, "name": "~Q3", "sdfName": "$Q3$", "side": "right", "offset": 6, "activeLow": true }
       ],
       "quirks": [
-        "Proteus 8.17 models pin 3 (K) as active-HIGH, unlike real TI SN74LS195 active-LOW ~K: J=0,K=0 holds; J=1,K=1 toggles; J=0,K=1 resets(0); J=1,K=0 sets(1)."
+        "Proteus 8.17 models pin 3 (K) as active-HIGH, unlike real TI SN74LS195 active-LOW ~K: J=0,K=0 holds; J=1,K=1 toggles; J=0,K=1 resets(0); J=1,K=0 sets(1). Symbol may still draw a bubble on pin 3 in some views."
       ]
     },
     {

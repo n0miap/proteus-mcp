@@ -269,3 +269,183 @@ export function formatBusValue(
   const hex = '0x' + dec.toString(16).toUpperCase().padStart(hexDigits, '0');
   return { valid: true, hex, bin, dec, bits: values };
 }
+
+export type PowerGroundSide = 'left' | 'right' | 'top' | 'bottom';
+export type PowerGroundOrientation =
+  | 'default'
+  | 'mirror_x'
+  | 'mirror_y'
+  | 'rotate_cw'
+  | 'rotate_ccw';
+
+/**
+ * Pick the 0-bend terminal orientation so POWER/GROUND attaches straight to a pin.
+ */
+export function choosePowerGroundOrientation(
+  pinSide: PowerGroundSide,
+  terminalType: 'GROUND' | 'POWER',
+): PowerGroundOrientation {
+  if (terminalType === 'POWER') {
+    if (pinSide === 'left') return 'rotate_ccw';
+    if (pinSide === 'right') return 'rotate_cw';
+    if (pinSide === 'bottom') return 'mirror_y';
+    return 'default';
+  }
+  // GROUND stem normally points UP into a bottom-facing triangle.
+  if (pinSide === 'left') return 'rotate_cw';
+  if (pinSide === 'right') return 'rotate_ccw';
+  if (pinSide === 'top') return 'mirror_y';
+  return 'default';
+}
+
+export type XYPoint = { x: number; y: number };
+export type PlannedBusRoute = {
+  index: number;
+  from: XYPoint;
+  to: XYPoint;
+  waypoints: XYPoint[];
+};
+
+/**
+ * Order multi-bit orthogonal bus routes strictly inside-out so inner lanes are drawn
+ * first without pre-aiming outer lanes. Level pins (same X or Y) stay 0-bend straight.
+ */
+export function planInsideOutBusRoutes(opts: {
+  from: XYPoint[];
+  to: XYPoint[];
+  corridorStartX?: number;
+  corridorStartY?: number;
+  pitchPx?: number;
+  order?: '0_to_n' | 'n_to_0' | 'auto';
+}): PlannedBusRoute[] {
+  const n = Math.min(opts.from.length, opts.to.length);
+  if (n <= 0) return [];
+  const pitch = Math.max(4, Math.round(opts.pitchPx ?? 12));
+  const indices = Array.from({ length: n }, (_, i) => i);
+  const resolvedOrder =
+    opts.order === '0_to_n' || opts.order === 'n_to_0'
+      ? opts.order
+      : n >= 2 && opts.from[0].y <= opts.from[n - 1].y
+        ? '0_to_n'
+        : 'n_to_0';
+  // 0->7 top-to-bottom: draw bit 7 (innermost) first down to bit 0 (outermost) last.
+  const drawOrder = resolvedOrder === '0_to_n' ? [...indices].reverse() : indices;
+  const routes: PlannedBusRoute[] = [];
+  for (let lane = 0; lane < drawOrder.length; lane++) {
+    const idx = drawOrder[lane];
+    const a = opts.from[idx];
+    const b = opts.to[idx];
+    const wps: XYPoint[] = [];
+    if (a.x !== b.x && a.y !== b.y) {
+      if (opts.corridorStartX !== undefined) {
+        const dir = b.x >= a.x ? 1 : -1;
+        const cx = Math.round(opts.corridorStartX + dir * lane * pitch);
+        wps.push({ x: cx, y: a.y }, { x: cx, y: b.y });
+      } else if (opts.corridorStartY !== undefined) {
+        const dir = b.y >= a.y ? 1 : -1;
+        const cy = Math.round(opts.corridorStartY + dir * lane * pitch);
+        wps.push({ x: a.x, y: cy }, { x: b.x, y: cy });
+      } else {
+        wps.push({ x: b.x, y: a.y });
+      }
+    }
+    routes.push({ index: idx, from: a, to: b, waypoints: wps });
+  }
+  return routes;
+}
+
+export type WireOverlapConflict = {
+  wireA: number;
+  wireB: number;
+  orientation: 'horizontal' | 'vertical';
+  coord: number;
+  overlapStart: number;
+  overlapEnd: number;
+};
+
+/**
+ * Detect collinear overlaps (length > 0) or duplicate endpoints between distinct orthogonal wires.
+ */
+export function detectCollinearWireOverlaps(wires: XYPoint[][]): WireOverlapConflict[] {
+  type Seg = {
+    wire: number;
+    orient: 'horizontal' | 'vertical';
+    coord: number;
+    lo: number;
+    hi: number;
+  };
+  const segs: Seg[] = [];
+  for (let w = 0; w < wires.length; w++) {
+    const pts = wires[w];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      if (p0.x === p1.x && p0.y === p1.y) continue;
+      if (p0.y === p1.y) {
+        segs.push({
+          wire: w,
+          orient: 'horizontal',
+          coord: p0.y,
+          lo: Math.min(p0.x, p1.x),
+          hi: Math.max(p0.x, p1.x),
+        });
+      } else if (p0.x === p1.x) {
+        segs.push({
+          wire: w,
+          orient: 'vertical',
+          coord: p0.x,
+          lo: Math.min(p0.y, p1.y),
+          hi: Math.max(p0.y, p1.y),
+        });
+      }
+    }
+  }
+  const conflicts: WireOverlapConflict[] = [];
+  for (let i = 0; i < segs.length; i++) {
+    for (let j = i + 1; j < segs.length; j++) {
+      const a = segs[i];
+      const b = segs[j];
+      if (a.wire === b.wire || a.orient !== b.orient || a.coord !== b.coord) continue;
+      const start = Math.max(a.lo, b.lo);
+      const end = Math.min(a.hi, b.hi);
+      if (end > start) {
+        conflicts.push({
+          wireA: a.wire,
+          wireB: b.wire,
+          orientation: a.orient,
+          coord: a.coord,
+          overlapStart: start,
+          overlapEnd: end,
+        });
+      }
+    }
+  }
+  return conflicts;
+}
+
+/**
+ * Compute 2-column staggered/interleaved placement coordinates with generous space-first margins.
+ */
+export function computeStaggeredColumnLayout(opts: {
+  count: number;
+  originX: number;
+  originY: number;
+  colGapPx: number;
+  rowPitchPx: number;
+  staggerYPx?: number;
+}): { index: number; column: 0 | 1; x: number; y: number }[] {
+  const half = Math.ceil(opts.count / 2);
+  const stagger = Math.round(opts.staggerYPx ?? opts.rowPitchPx / 2);
+  const out: { index: number; column: 0 | 1; x: number; y: number }[] = [];
+  for (let i = 0; i < opts.count; i++) {
+    const col: 0 | 1 = i < half ? 0 : 1;
+    const row = col === 0 ? i : i - half;
+    out.push({
+      index: i,
+      column: col,
+      x: Math.round(opts.originX + col * opts.colGapPx),
+      y: Math.round(opts.originY + row * opts.rowPitchPx + (col === 1 ? stagger : 0)),
+    });
+  }
+  return out;
+}

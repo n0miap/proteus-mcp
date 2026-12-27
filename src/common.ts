@@ -13,7 +13,12 @@ export const config = JSON.parse(
   allowedRoots: string[];
   buildTimeoutMs: number;
   desktopTimeoutMs: number;
+  customKeys?: Record<string, string>;
 };
+export function getCustomKey(name: string): string | undefined {
+  const val = config.customKeys?.[name];
+  return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+}
 await fs.mkdir(ARTIFACTS, { recursive: true });
 export async function allowed(file: string): Promise<string> {
   if (!path.isAbsolute(file)) throw new Error('Absolute path required');

@@ -113,7 +113,8 @@ test('ScanCanvas detects deduplicated IC box, pin tips, bubble pins, logicContro
   assert.equal(lowCtrl.kind, 'state_or_toggle');
   assert.ok(highCtrl, 'Expected red LOGICPROBE/LOGICSTATE=1');
   assert.equal(highCtrl.value, 1);
-  assert.equal(r.gridPitchPx, 10);
+  // Normal pins sit at y=20 and y=32 (pitch=12); bubble pin at y=42 (delta=10) must NOT poison gridPitchPx!
+  assert.equal(r.gridPitchPx, 12);
   assert.deepEqual(r.wires.verticalScans['88'], [25]);
   assert.equal(r.logicDots.yellowContention, 1);
   assert.equal(r.logicDots.blueLow, 1);

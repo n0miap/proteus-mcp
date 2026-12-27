@@ -10,6 +10,7 @@ import {
   id,
   delay,
   ARTIFACTS,
+  getCustomKey,
 } from './common.js';
 import {
   desktop,
@@ -21,6 +22,11 @@ import {
   closeToolWindows,
   captureCanvasAnchor,
   checkCanvasDrift,
+  captureRoi,
+  diffRoi,
+  checkFit,
+  isSnapshotValid,
+  resolveProteusKey,
   keys,
   Control,
   Inspection,
@@ -48,6 +54,9 @@ import {
   LabelSpacingMode,
   parseBusValue,
   formatBusValue,
+  choosePowerGroundOrientation,
+  planInsideOutBusRoutes,
+  detectCollinearWireOverlaps,
 } from './layout.js';
 import { pollState } from './poll.js';
 import { checkArtifact } from './keil.js';
@@ -1206,6 +1215,7 @@ export async function labelWires(
       { dialogPattern: 'Wire Label|Label|标号', settleMs },
     );
   } finally {
+    await keys('{ESC}', s.pid).catch(() => {});
     await restoreSelectionMode(s.pid);
   }
 }
@@ -1736,20 +1746,99 @@ export async function setupSheet(opts: SetupSheetOptions) {
   return out;
 }
 
+function computeBboxRoi(
+  points: { x: number; y: number }[],
+  bounds: Inspection['bounds'],
+  pad = 24,
+): { x: number; y: number; width: number; height: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const x = Math.max(0, Math.floor(minX - pad));
+  const y = Math.max(0, Math.floor(minY - pad));
+  const x2 = Math.min(bounds.width - 1, Math.ceil(maxX + pad));
+  const y2 = Math.min(bounds.height - 1, Math.ceil(maxY + pad));
+  return { x, y, width: Math.max(8, x2 - x), height: Math.max(8, y2 - y) };
+}
+
+export function normalizeDeleteItem(
+  item: DeleteItem,
+):
+  | { kind: 'point'; x: number; y: number; method?: DeleteMethod }
+  | { kind: 'box'; x: number; y: number; toX: number; toY: number; steps?: number } {
+  if (item.kind === 'point') return item;
+  const x = item.x ?? item.x1;
+  const y = item.y ?? item.y1;
+  const toX = item.toX ?? item.x2;
+  const toY = item.toY ?? item.y2;
+  if (x === undefined || y === undefined || toX === undefined || toY === undefined) {
+    throw new Error('deleteItems box requires (x, y, toX, toY) or (x1, y1, x2, y2)');
+  }
+  return {
+    kind: 'box',
+    x,
+    y,
+    toX,
+    toY,
+    ...(item.steps !== undefined ? { steps: item.steps } : {}),
+  };
+}
+
+export function assertNoPickupCollision(
+  pickup: { x: number; y: number } | undefined,
+  items: { x: number; y: number }[],
+  minDistPx = 4,
+) {
+  if (!pickup) return;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (Math.hypot(pickup.x - it.x, pickup.y - it.y) <= minDistPx) {
+      throw new Error(
+        `pickupPoint (${pickup.x},${pickup.y}) collides with terminal item[${i}] (${it.x},${it.y}) — use an empty canvas pickupPoint or omit pickupPoint so previewClickPoint chooses a safe offset`,
+      );
+    }
+  }
+}
+
 export type DeleteMethod = 'auto' | 'double_right_click' | 'left_delete';
 
 export type DeleteItem =
   | { kind: 'point'; x: number; y: number; method?: DeleteMethod }
-  | { kind: 'box'; x: number; y: number; toX: number; toY: number; steps?: number };
+  | {
+      kind: 'box';
+      x?: number;
+      y?: number;
+      toX?: number;
+      toY?: number;
+      x1?: number;
+      y1?: number;
+      x2?: number;
+      y2?: number;
+      steps?: number;
+    };
 
 export async function deleteItems(
   snapshotId: string,
   items: DeleteItem[],
-  opts: { method?: DeleteMethod; settleMs?: number; rescanAfter?: boolean; verify?: boolean } = {},
+  opts: {
+    method?: DeleteMethod;
+    settleMs?: number;
+    rescanAfter?: boolean;
+    verify?: boolean;
+    verifyPixels?: boolean;
+  } = {},
 ) {
   if (!items.length || items.length > 40) throw new Error('Expected 1..40 delete items');
   const s = snapshotTarget(snapshotId);
-  for (const item of items) {
+  const normItems = items.map(normalizeDeleteItem);
+  for (const item of normItems) {
     checkPoint(item.x, item.y, s.bounds);
     if (item.kind === 'box') checkPoint(item.toX, item.toY, s.bounds);
   }
@@ -1757,72 +1846,113 @@ export async function deleteItems(
   await ensureSelectionMode(s.pid);
   const settleMs = opts.settleMs ?? 40;
   const defaultMethod: DeleteMethod = opts.method ?? 'auto';
+  const roiPts = normItems.flatMap((it) =>
+    it.kind === 'box'
+      ? [
+          { x: it.x, y: it.y },
+          { x: it.toX, y: it.toY },
+        ]
+      : [{ x: it.x, y: it.y }],
+  );
+  const roi = opts.verifyPixels ? computeBboxRoi(roiPts, s.bounds, 20) : undefined;
+  let roiToken: string | undefined;
+  if (roi) {
+    roiToken = (await captureRoi(s.pid, roi).catch(() => undefined))?.token;
+  }
   let deleted = 0;
   let failedAt = -1;
   let failure: string | undefined;
-  // Build per-item action groups (1 action for double_right_click, 2 actions for drag_box/left_delete)
-  const itemGroups: BatchAction[][] = items.map((item) => {
-    if (item.kind === 'box') {
-      return [
-        {
-          kind: 'drag',
-          x: item.x,
-          y: item.y,
-          toX: item.toX,
-          toY: item.toY,
-          button: 'left',
-          steps: item.steps ?? 6,
-        },
-        { kind: 'key', keys: PROTEUS_KEY_MAP.delete },
-      ];
-    }
-    const m = item.method ?? defaultMethod;
-    if (m === 'left_delete') {
-      return [
-        { kind: 'click', x: item.x, y: item.y, button: 'left', double: false },
-        { kind: 'key', keys: PROTEUS_KEY_MAP.delete },
-      ];
-    }
-    // Default for point ('auto' / 'double_right_click'): double right-click safely deletes
-    // Active Components (LOGICSTATE/LOGICTOGGLE) & wires without accidentally toggling 0<->1.
-    return [{ kind: 'click', x: item.x, y: item.y, button: 'right', double: true }];
-  });
-  let idx = 0;
-  while (idx < itemGroups.length) {
-    const actions: BatchAction[] = [];
-    const groupSizes: number[] = [];
-    while (idx < itemGroups.length && actions.length + itemGroups[idx].length <= 36) {
-      actions.push(...itemGroups[idx]);
-      groupSizes.push(itemGroups[idx].length);
-      idx++;
-    }
-    const batchStartIdx = idx - groupSizes.length;
-    const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
-    let rem = res.completed ?? 0;
-    let doneInBatch = 0;
-    for (const sz of groupSizes) {
-      if (rem >= sz) {
-        rem -= sz;
-        doneInBatch++;
-      } else {
+  const runDeletePass = async () => {
+    const itemGroups: BatchAction[][] = normItems.map((item) => {
+      if (item.kind === 'box') {
+        return [
+          {
+            kind: 'drag',
+            x: item.x,
+            y: item.y,
+            toX: item.toX,
+            toY: item.toY,
+            button: 'left',
+            steps: item.steps ?? 6,
+          },
+          { kind: 'key', keys: PROTEUS_KEY_MAP.delete },
+        ];
+      }
+      const m = item.method ?? defaultMethod;
+      if (m === 'left_delete') {
+        return [
+          { kind: 'click', x: item.x, y: item.y, button: 'left', double: false },
+          { kind: 'key', keys: PROTEUS_KEY_MAP.delete },
+        ];
+      }
+      return [{ kind: 'click', x: item.x, y: item.y, button: 'right', double: true }];
+    });
+    let passDeleted = 0;
+    let passFailedAt = -1;
+    let passFailure: string | undefined;
+    let idx = 0;
+    while (idx < itemGroups.length) {
+      const actions: BatchAction[] = [];
+      const groupSizes: number[] = [];
+      while (idx < itemGroups.length && actions.length + itemGroups[idx].length <= 36) {
+        actions.push(...itemGroups[idx]);
+        groupSizes.push(itemGroups[idx].length);
+        idx++;
+      }
+      const batchStartIdx = idx - groupSizes.length;
+      const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
+      let rem = res.completed ?? 0;
+      let doneInBatch = 0;
+      for (const sz of groupSizes) {
+        if (rem >= sz) {
+          rem -= sz;
+          doneInBatch++;
+        } else {
+          break;
+        }
+      }
+      passDeleted += doneInBatch;
+      if (res.partial) {
+        passFailedAt = batchStartIdx + doneInBatch;
+        passFailure = res.failure;
         break;
       }
     }
-    deleted += doneInBatch;
-    if (res.partial) {
-      failedAt = batchStartIdx + doneInBatch;
-      failure = res.failure;
-      break;
+    await keys('{ESC}', s.pid).catch(() => {});
+    return { passDeleted, passFailedAt, passFailure };
+  };
+  const firstPass = await runDeletePass();
+  deleted = firstPass.passDeleted;
+  failedAt = firstPass.passFailedAt;
+  failure = firstPass.passFailure;
+  let pixelVerified: boolean | undefined;
+  let retried = false;
+  if (roi && roiToken && failedAt === -1) {
+    const d1 = await diffRoi(s.pid, roiToken, roi, true).catch(() => undefined);
+    if (d1) {
+      if (!d1.changed) {
+        retried = true;
+        await delay(80);
+        await ensureSelectionMode(s.pid);
+        const secondPass = await runDeletePass();
+        deleted = secondPass.passDeleted;
+        failedAt = secondPass.passFailedAt;
+        failure = secondPass.passFailure;
+        const d2 = await diffRoi(s.pid, roiToken, roi, false).catch(() => undefined);
+        pixelVerified = Boolean(d2?.changed);
+      } else {
+        pixelVerified = true;
+      }
     }
   }
-  await keys('{ESC}', s.pid).catch(() => {});
   const out: any = {
     snapshotId,
     deleted,
-    total: items.length,
+    total: normItems.length,
     failedAt,
     ...(failure ? { failure } : {}),
-    verified: failedAt === -1,
+    ...(pixelVerified !== undefined ? { pixelVerified, retried } : {}),
+    verified: failedAt === -1 && pixelVerified !== false,
   };
   if (opts.rescanAfter && failedAt === -1) {
     const scan = await scanCanvas({
@@ -1860,13 +1990,15 @@ export type PlaceTerminalsOptions = {
   guardCanvasEdge?: boolean;
   rescanAfter?: boolean;
   verify?: boolean;
+  verifyPixels?: boolean;
 };
 
 export function computeTerminalLabelOffset(
   orientation: Orientation,
   gridPitchPx = 12,
 ): { dx: number; dy: number } {
-  const dist = Math.max(3, Math.round(gridPitchPx * 0.78));
+  // Calibrated rim offset across zooms: 12 * 0.79 = 9.48 -> 9, 13.5 * 0.79 = 10.67 -> 11
+  const dist = Math.max(4, Math.round(gridPitchPx * 0.79));
   if (orientation === 'mirror_x') return { dx: dist, dy: 0 };
   if (orientation === 'default') return { dx: -dist, dy: 0 };
   if (orientation === 'rotate_cw') return { dx: 0, dy: dist };
@@ -1924,6 +2056,7 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
     if (pickup) checkPoint(pickup.x, pickup.y, s.bounds);
     for (const it of items) checkPoint(it.x, it.y, s.bounds);
   }
+  assertNoPickupCollision(pickup, items);
   for (const it of items) {
     if (typeof it.label === 'string' && it.label.trim().length > 0) {
       checkPoint(
@@ -1934,58 +2067,117 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
     }
   }
   noDialog(await inspect(s.pid, 'dialogs'));
+  const wantPixelVerify = opts.verifyPixels !== false;
+  const roi = wantPixelVerify ? computeBboxRoi(items, s.bounds, 28) : undefined;
+  const roiToken = roi ? (await captureRoi(s.pid, roi).catch(() => undefined))?.token : undefined;
   pipelineSelectionMode.delete(s.pid);
-  await desktop('click_control', {
-    pid: s.pid,
-    name: 'Terminals Mode',
-    automationId: 'Item 4112',
-  });
-  await delay(100);
-  await desktop('click_control', {
-    pid: s.pid,
-    name: terminalType,
-    type: 'ControlType.ListItem',
-  });
-  await delay(120);
-  let orientationApplied = false;
+  const runPlacementPass = async () => {
+    const modeKey = getCustomKey('mode_terminals');
+    if (modeKey) {
+      await keys(modeKey, s.pid);
+    } else {
+      await desktop('click_control', {
+        pid: s.pid,
+        name: 'Terminals Mode',
+        automationId: 'Item 4112',
+      });
+    }
+    await delay(180);
+    await desktop('click_control', {
+      pid: s.pid,
+      name: terminalType,
+      type: 'ControlType.ListItem',
+    });
+    await delay(180);
+    let orientationApplied = false;
+    let passPlaced = 0;
+    let passFailedAt = -1;
+    let passFailure: string | undefined;
+    try {
+      if (orientation !== 'default') {
+        const oriKey = getCustomKey(orientation);
+        if (oriKey) {
+          await keys(oriKey, s.pid);
+        } else {
+          await desktop('click_control', {
+            pid: s.pid,
+            ...ORIENTATION_CONTROLS[orientation].apply,
+          });
+        }
+        orientationApplied = true;
+        await delay(80);
+      }
+      const settleMs = Math.max(80, opts.settleMs ?? 80);
+      const chunkSize = 12;
+      for (let start = 0; start < items.length; start += chunkSize) {
+        const slice = items.slice(start, start + chunkSize);
+        const actions: BatchAction[] = [];
+        for (const it of slice) {
+          const pre = pickup ?? previewClickPoint(it.x, it.y, s.bounds, opts.gridPitchPx ?? 12);
+          actions.push({ kind: 'click', x: pre.x, y: pre.y, button: 'left', double: false });
+          actions.push({ kind: 'wait', ms: 180 });
+          actions.push({ kind: 'click', x: it.x, y: it.y, button: 'left', double: false });
+        }
+        const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
+        passPlaced += Math.floor((res.completed ?? 0) / 3);
+        if (res.partial) {
+          passFailedAt = start + Math.floor((res.completed ?? 0) / 3);
+          passFailure = res.failure;
+          break;
+        }
+      }
+    } finally {
+      await delay(100);
+      await keys('{ESC}', s.pid).catch(() => {});
+      if (orientationApplied && orientation !== 'default') {
+        const resetKey = getCustomKey(
+          orientation === 'rotate_cw'
+            ? 'rotate_ccw'
+            : orientation === 'rotate_ccw'
+              ? 'rotate_cw'
+              : orientation,
+        );
+        if (resetKey) {
+          await keys(resetKey, s.pid).catch(() => {});
+        } else {
+          await desktop('click_control', {
+            pid: s.pid,
+            ...ORIENTATION_CONTROLS[orientation].reset,
+          }).catch(() => {});
+        }
+      }
+      await restoreSelectionMode(s.pid);
+    }
+    return { passPlaced, passFailedAt, passFailure };
+  };
   let placed = 0;
   let failedAt = -1;
   let failure: string | undefined;
-  try {
-    if (orientation !== 'default') {
-      await desktop('click_control', { pid: s.pid, ...ORIENTATION_CONTROLS[orientation].apply });
-      orientationApplied = true;
-      await delay(60);
-    }
-    const settleMs = Math.max(80, opts.settleMs ?? 80);
-    const chunkSize = 12;
-    for (let start = 0; start < items.length; start += chunkSize) {
-      const slice = items.slice(start, start + chunkSize);
-      const actions: BatchAction[] = [];
-      for (const it of slice) {
-        const pre = pickup ?? previewClickPoint(it.x, it.y, s.bounds, opts.gridPitchPx ?? 12);
-        actions.push({ kind: 'click', x: pre.x, y: pre.y, button: 'left', double: false });
-        actions.push({ kind: 'wait', ms: 180 });
-        actions.push({ kind: 'click', x: it.x, y: it.y, button: 'left', double: false });
+  let pixelVerified: boolean | undefined;
+  let greenDelta: number | undefined;
+  let retried = false;
+  const firstPass = await runPlacementPass();
+  placed = firstPass.passPlaced;
+  failedAt = firstPass.passFailedAt;
+  failure = firstPass.passFailure;
+  if (roi && roiToken && failedAt === -1) {
+    const d1 = await diffRoi(s.pid, roiToken, roi, true).catch(() => undefined);
+    if (d1) {
+      greenDelta = d1.greenDelta;
+      if (d1.greenDelta <= 0) {
+        retried = true;
+        await delay(180);
+        const retryPass = await runPlacementPass();
+        placed = retryPass.passPlaced;
+        failedAt = retryPass.passFailedAt;
+        failure = retryPass.passFailure;
+        const d2 = await diffRoi(s.pid, roiToken, roi, false).catch(() => undefined);
+        greenDelta = d2?.greenDelta ?? greenDelta;
+        pixelVerified = Boolean(d2 && d2.greenDelta > 0);
+      } else {
+        pixelVerified = true;
       }
-      const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
-      placed += Math.floor((res.completed ?? 0) / 3);
-      if (res.partial) {
-        failedAt = start + Math.floor((res.completed ?? 0) / 3);
-        failure = res.failure;
-        break;
-      }
     }
-  } finally {
-    await delay(100);
-    await keys('{ESC}', s.pid).catch(() => {});
-    if (orientationApplied && orientation !== 'default') {
-      await desktop('click_control', {
-        pid: s.pid,
-        ...ORIENTATION_CONTROLS[orientation].reset,
-      }).catch(() => {});
-    }
-    await restoreSelectionMode(s.pid);
   }
   let labeled = 0;
   let labelResults: any[] | undefined;
@@ -2005,6 +2197,7 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
         })),
         { dialogPattern: 'Terminal|Label|标号', settleMs: opts.settleMs ?? 40, clearAll: true },
       );
+      await keys('{ESC}', s.pid).catch(() => {});
       labeled = lblRes.labeled ?? 0;
       labelResults = lblRes.results;
       if (lblRes.failedAt !== -1) {
@@ -2023,7 +2216,8 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
     failedAt,
     ...(failure ? { failure } : {}),
     ...(labelResults ? { labelResults } : {}),
-    verified: failedAt === -1,
+    ...(pixelVerified !== undefined ? { pixelVerified, greenDelta, retried } : {}),
+    verified: failedAt === -1 && pixelVerified !== false,
   };
   if (opts.rescanAfter && failedAt === -1) {
     const scan = await scanCanvas({
@@ -2066,6 +2260,7 @@ export async function renameTerminal(
     })),
     { dialogPattern: 'Terminal|Label|标号', settleMs: opts.settleMs ?? 45, clearAll: true },
   );
+  await keys('{ESC}', s.pid).catch(() => {});
   const out: any = {
     snapshotId,
     renamed: res.labeled ?? 0,
@@ -2350,8 +2545,8 @@ export async function placeIcBlock(
       orientation,
     );
     unknownPins.push(...unk);
-    const gndItems: PlaceTerminalItem[] = [];
-    const pwrItems: PlaceTerminalItem[] = [];
+    const gndByOri = new Map<Orientation, PlaceTerminalItem[]>();
+    const pwrByOri = new Map<Orientation, PlaceTerminalItem[]>();
     const leftDef: PlaceTerminalItem[] = [];
     const rightDef: PlaceTerminalItem[] = [];
     const topDef: PlaceTerminalItem[] = [];
@@ -2364,9 +2559,15 @@ export async function placeIcBlock(
       pinSources[m.pin.name] = m.source;
       const upper = netVal.toUpperCase();
       if (upper === 'GND' || upper === 'GROUND') {
-        gndItems.push({ x: m.x, y: m.y });
+        const ori = choosePowerGroundOrientation(m.side, 'GROUND');
+        const list = gndByOri.get(ori) ?? [];
+        list.push({ x: m.x, y: m.y });
+        gndByOri.set(ori, list);
       } else if (upper === 'VCC' || upper === 'VDD' || upper === 'VCC/VDD' || upper === 'POWER') {
-        pwrItems.push({ x: m.x, y: m.y });
+        const ori = choosePowerGroundOrientation(m.side, 'POWER');
+        const list = pwrByOri.get(ori) ?? [];
+        list.push({ x: m.x, y: m.y });
+        pwrByOri.set(ori, list);
       } else if (m.side === 'right') {
         const tx = m.x + stubPx;
         rightDef.push({ x: tx, y: m.y, label: netVal });
@@ -2390,8 +2591,16 @@ export async function placeIcBlock(
       orientation: Orientation;
       items: PlaceTerminalItem[];
     }[] = [
-      { type: 'GROUND', orientation: 'default', items: gndItems },
-      { type: 'POWER', orientation: 'default', items: pwrItems },
+      ...[...gndByOri.entries()].map(([orientation, items]) => ({
+        type: 'GROUND' as const,
+        orientation,
+        items,
+      })),
+      ...[...pwrByOri.entries()].map(([orientation, items]) => ({
+        type: 'POWER' as const,
+        orientation,
+        items,
+      })),
       { type: 'DEFAULT', orientation: 'default', items: leftDef },
       { type: 'DEFAULT', orientation: 'mirror_x', items: rightDef },
       { type: 'DEFAULT', orientation: 'rotate_ccw', items: topDef },
@@ -2992,6 +3201,7 @@ export async function proteusView(opts: {
   y?: number;
   steps?: number;
   rescanAfter?: boolean;
+  verifyFit?: boolean;
 }) {
   if (!['fit', 'zoom_in', 'zoom_out', 'center_at'].includes(opts.action)) {
     throw new Error(`Invalid view action "${String(opts.action)}"`);
@@ -2999,11 +3209,37 @@ export async function proteusView(opts: {
   const initial = await inspect(opts.pid, 'dialogs');
   noDialog(initial);
   const targetPid = initial.pid;
+  let sheetBorder:
+    | { left: number; right: number; top: number; bottom: number; isFit: boolean }
+    | undefined;
+  let fitVerified: boolean | undefined;
+  let fitRetried = false;
   if (opts.action === 'fit') {
-    await keys(PROTEUS_KEY_MAP.zoom_fit, targetPid);
+    await keys(resolveProteusKey('zoom_fit'), targetPid);
+    if (opts.verifyFit !== false) {
+      await delay(140);
+      const cf1 = await checkFit(targetPid).catch(() => undefined);
+      if (cf1) {
+        sheetBorder = cf1.sheetBorder;
+        if (!cf1.isFit) {
+          fitRetried = true;
+          try {
+            await proteusMenu(targetPid, 'invoke', 'Zoom Entire Sheet');
+          } catch {
+            await keys('{ESC}', targetPid).catch(() => {});
+            await keys(resolveProteusKey('zoom_fit'), targetPid);
+          }
+          await delay(180);
+          const cf2 = await checkFit(targetPid).catch(() => undefined);
+          if (cf2) sheetBorder = cf2.sheetBorder;
+        }
+        fitVerified = Boolean(sheetBorder?.isFit);
+      }
+    }
   } else if (opts.action === 'zoom_in' || opts.action === 'zoom_out') {
     const count = Math.max(1, Math.min(8, opts.steps ?? 1));
-    const keySeq = opts.action === 'zoom_in' ? PROTEUS_KEY_MAP.zoom_in : PROTEUS_KEY_MAP.zoom_out;
+    const keySeq =
+      opts.action === 'zoom_in' ? resolveProteusKey('zoom_in') : resolveProteusKey('zoom_out');
     for (let i = 0; i < count; i++) {
       await keys(keySeq, targetPid);
       await delay(60);
@@ -3024,7 +3260,8 @@ export async function proteusView(opts: {
       scanTmp.snapshotId,
       [
         { kind: 'click', x: opts.x, y: opts.y, button: 'left', double: false },
-        { kind: 'key', keys: PROTEUS_KEY_MAP.center_cursor },
+        { kind: 'key', keys: resolveProteusKey('center_cursor') },
+        { kind: 'escape' },
       ],
       60,
       false,
@@ -3035,7 +3272,12 @@ export async function proteusView(opts: {
     }
   }
   await delay(120);
-  const out: any = { pid: targetPid, action: opts.action, verified: true };
+  const out: any = {
+    pid: targetPid,
+    action: opts.action,
+    verified: fitVerified !== false,
+    ...(sheetBorder ? { sheetBorder, fitRetried } : {}),
+  };
   if (opts.rescanAfter !== false) {
     const scan = await scanCanvas({
       pid: targetPid,
@@ -3282,6 +3524,10 @@ export async function connectBus(
         bend?: 'horizontal' | 'vertical';
         waypoints?: { x: number; y: number }[][];
         labels?: string[];
+        order?: 'as_is' | 'inside_out';
+        rejectOverlap?: boolean;
+        gridPitchPx?: number;
+        verifyPixels?: boolean;
         settleMs?: number;
         verify?: boolean;
       }
@@ -3292,6 +3538,7 @@ export async function connectBus(
         railY?: number;
         terminalType?: 'GROUND' | 'POWER' | 'DEFAULT';
         terminalAt?: { x: number; y: number };
+        verifyPixels?: boolean;
         settleMs?: number;
         verify?: boolean;
       },
@@ -3313,27 +3560,56 @@ export async function connectBus(
         `Label count (${labels.length}) must match wire pair count (${opts.from.length})`,
       );
     }
+    const warnings: string[] = [];
+    if (opts.gridPitchPx !== undefined && opts.gridPitchPx < 9 && opts.from.length >= 2) {
+      warnings.push(
+        `Precision Zoom Guard: gridPitchPx=${opts.gridPitchPx} < 9.0 — interior 1-grid pins can silently drop wire-starts in Proteus 8.17; zoom in (>=9 px/grid) for dense buses.`,
+      );
+    }
     const bend = opts.bend ?? 'horizontal';
+    const baseWps = opts.waypoints;
+    const plannedRoutes =
+      opts.order === 'inside_out' && !baseWps?.length
+        ? planInsideOutBusRoutes({
+            from: opts.from,
+            to: opts.to,
+            pitchPx: opts.gridPitchPx ?? 12,
+            order: 'auto',
+          })
+        : opts.from.map((a, idx) => {
+            const b = opts.to[idx];
+            const wps = baseWps?.[idx]?.length
+              ? baseWps[idx]
+              : a.x !== b.x && a.y !== b.y
+                ? [bend === 'horizontal' ? { x: b.x, y: a.y } : { x: a.x, y: b.y }]
+                : [];
+            return { index: idx, from: a, to: b, waypoints: wps };
+          });
+    const polylines = plannedRoutes.map((r) => [r.from, ...r.waypoints, r.to]);
+    const overlaps = detectCollinearWireOverlaps(polylines);
+    if (overlaps.length > 0) {
+      const msg = `Detected ${overlaps.length} collinear wire overlap(s) (e.g. wire ${overlaps[0].wireA} & ${overlaps[0].wireB} at ${overlaps[0].orientation}=${overlaps[0].coord})`;
+      if (opts.rejectOverlap) throw new Error(msg);
+      warnings.push(msg);
+    }
     const labelPts: { x: number; y: number; label: string }[] = [];
     const wireGroups: BatchAction[][] = [];
-    for (let i = 0; i < opts.from.length; i++) {
-      const a = opts.from[i];
-      const b = opts.to[i];
+    const allPts: { x: number; y: number }[] = [];
+    for (const route of plannedRoutes) {
+      const a = route.from;
+      const b = route.to;
       assertSafeCanvasPoint(a.x, a.y, s.bounds);
       assertSafeCanvasPoint(b.x, b.y, s.bounds);
+      allPts.push(a, b);
       const grp: BatchAction[] = [{ kind: 'click', x: a.x, y: a.y, button: 'left', double: false }];
       let segEnd = b;
-      const wps = opts.waypoints?.[i];
-      if (wps?.length) {
-        for (const wp of wps) {
+      if (route.waypoints.length) {
+        for (const wp of route.waypoints) {
           assertSafeCanvasPoint(wp.x, wp.y, s.bounds);
+          allPts.push(wp);
           grp.push({ kind: 'click', x: wp.x, y: wp.y, button: 'left', double: false });
         }
-        segEnd = wps[0];
-      } else if (a.x !== b.x && a.y !== b.y) {
-        const corner = bend === 'horizontal' ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
-        grp.push({ kind: 'click', x: corner.x, y: corner.y, button: 'left', double: false });
-        segEnd = corner;
+        segEnd = route.waypoints[0];
       }
       grp.push({ kind: 'click', x: b.x, y: b.y, button: 'left', double: false });
       grp.push({ kind: 'escape' });
@@ -3342,7 +3618,7 @@ export async function connectBus(
         labelPts.push({
           x: Math.round((a.x + segEnd.x) / 2),
           y: Math.round((a.y + segEnd.y) / 2),
-          label: labels[i],
+          label: labels[route.index],
         });
       }
     }
@@ -3357,17 +3633,46 @@ export async function connectBus(
       curChunk.push(...grp);
     }
     if (curChunk.length) chunks.push(curChunk);
+    const wantPixelVerify = opts.verifyPixels !== false;
+    const roi = wantPixelVerify ? computeBboxRoi(allPts, s.bounds, 16) : undefined;
+    const roiToken = roi ? (await captureRoi(s.pid, roi).catch(() => undefined))?.token : undefined;
     await ensureSelectionMode(s.pid);
-    let failed = false;
-    let failure: string | undefined;
-    for (const chunk of chunks) {
-      const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 35, false, {
-        returnImage: false,
-      });
-      if (bRes.partial) {
-        failed = true;
-        failure = bRes.failure;
-        break;
+    const runBusChunks = async () => {
+      let f = false;
+      let errMsg: string | undefined;
+      for (const chunk of chunks) {
+        const bRes = await batch(snapshotId, chunk, opts.settleMs ?? 35, false, {
+          returnImage: false,
+        });
+        if (bRes.partial) {
+          f = true;
+          errMsg = bRes.failure;
+          break;
+        }
+      }
+      return { f, errMsg };
+    };
+    let { f: failed, errMsg: failure } = await runBusChunks();
+    let pixelVerified: boolean | undefined;
+    let greenDelta: number | undefined;
+    let retried = false;
+    if (!failed && roi && roiToken) {
+      const d1 = await diffRoi(s.pid, roiToken, roi, true).catch(() => undefined);
+      if (d1) {
+        greenDelta = d1.greenDelta;
+        if (d1.greenDelta <= 0 && !d1.changed) {
+          retried = true;
+          await delay(100);
+          await ensureSelectionMode(s.pid);
+          const second = await runBusChunks();
+          failed = second.f;
+          failure = second.errMsg;
+          const d2 = await diffRoi(s.pid, roiToken, roi, false).catch(() => undefined);
+          greenDelta = d2?.greenDelta ?? greenDelta;
+          pixelVerified = Boolean(d2 && (d2.greenDelta > 0 || d2.changed));
+        } else {
+          pixelVerified = d1.greenDelta > 0 || d1.changed;
+        }
       }
     }
     let labelRes: any;
@@ -3383,7 +3688,10 @@ export async function connectBus(
       mode: 'bus',
       wires: opts.from.length,
       labeled: labelRes?.labeled ?? 0,
-      verified: !failed,
+      ...(overlaps.length ? { overlaps } : {}),
+      ...(warnings.length ? { warnings } : {}),
+      ...(pixelVerified !== undefined ? { pixelVerified, greenDelta, retried } : {}),
+      verified: !failed && pixelVerified !== false,
       ...(failure ? { failure } : {}),
       ...(opts.verify && !failed ? { audit: await auditCircuit(s.pid) } : {}),
     };
@@ -3657,7 +3965,12 @@ export type GraphicsBoxSpec = {
 export async function drawGraphicsBox(
   snapshotId: string,
   boxes: GraphicsBoxSpec[],
-  opts: { settleMs?: number; guardCanvasEdge?: boolean; style?: string } = {},
+  opts: {
+    settleMs?: number;
+    guardCanvasEdge?: boolean;
+    style?: string;
+    verifyPixels?: boolean;
+  } = {},
 ) {
   if (!boxes.length || boxes.length > 12) throw new Error('Expected 1..12 graphics boxes');
   const s = snapshotTarget(snapshotId);
@@ -3678,13 +3991,20 @@ export async function drawGraphicsBox(
     }
   }
   noDialog(await inspect(s.pid, 'dialogs'));
-  const settleMs = opts.settleMs ?? 35;
+  const settleMs = Math.max(60, opts.settleMs ?? 60);
+  const wantPixelVerify = opts.verifyPixels !== false;
   pipelineSelectionMode.delete(s.pid);
-  await desktop('click_control', {
-    pid: s.pid,
-    name: '2D Graphics Box Mode',
-    automationId: 'Item 4129',
-  });
+  const modeBoxKey = getCustomKey('mode_box');
+  if (modeBoxKey) {
+    await keys(modeBoxKey, s.pid);
+  } else {
+    await desktop('click_control', {
+      pid: s.pid,
+      name: '2D Graphics Box Mode',
+      automationId: 'Item 4129',
+    });
+  }
+  await delay(150);
   let styleSelected = false;
   if (style) {
     try {
@@ -3694,30 +4014,88 @@ export async function drawGraphicsBox(
         type: 'ControlType.ListItem',
       });
       styleSelected = true;
+      await delay(150);
     } catch {
       styleSelected = false;
     }
   }
   let drawn = 0;
   let titled = 0;
+  let retriedBoxes = 0;
+  let allPixelsOk = wantPixelVerify ? true : undefined;
   let failure: string | undefined;
   try {
-    const actions: BatchAction[] = [];
-    for (const b of boxes) {
-      actions.push({ kind: 'click', x: b.x1, y: b.y1, button: 'left', double: false });
-      actions.push({ kind: 'click', x: b.x2, y: b.y2, button: 'left', double: false });
-      actions.push({ kind: 'escape' });
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const roi = wantPixelVerify
+        ? computeBboxRoi(
+            [
+              { x: b.x1, y: b.y1 },
+              { x: b.x2, y: b.y2 },
+            ],
+            s.bounds,
+            12,
+          )
+        : undefined;
+      const roiToken = roi
+        ? (await captureRoi(s.pid, roi).catch(() => undefined))?.token
+        : undefined;
+      const drawOne = async (cornerWaitMs: number) =>
+        batch(
+          snapshotId,
+          [
+            { kind: 'click', x: b.x1, y: b.y1, button: 'left', double: false },
+            { kind: 'wait', ms: cornerWaitMs },
+            { kind: 'click', x: b.x2, y: b.y2, button: 'left', double: false },
+            { kind: 'escape' },
+          ],
+          settleMs,
+          false,
+          { returnImage: false },
+        );
+      let res = await drawOne(120);
+      if (res.partial) {
+        failure = res.failure;
+        break;
+      }
+      if (roi && roiToken) {
+        const d1 = await diffRoi(s.pid, roiToken, roi, true).catch(() => undefined);
+        if (d1 && d1.darkDelta <= 0) {
+          retriedBoxes++;
+          await desktop('click_control', {
+            pid: s.pid,
+            name: '2D Graphics Box Mode',
+            automationId: 'Item 4129',
+          });
+          await delay(150);
+          res = await drawOne(150);
+          if (res.partial) {
+            failure = res.failure;
+            break;
+          }
+          const d2 = await diffRoi(s.pid, roiToken, roi, false).catch(() => undefined);
+          if (!d2 || d2.darkDelta <= 0) {
+            allPixelsOk = false;
+            failure = `Box ${i} failed pixel verification even after retry`;
+            break;
+          }
+        }
+      }
+      drawn++;
     }
-    const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
-    drawn = Math.floor((res.completed ?? 0) / 3);
-    if (res.partial) failure = res.failure;
     const withTitle = boxes.filter((b) => typeof b.title === 'string' && b.title.trim().length > 0);
     if (!failure && withTitle.length > 0) {
-      await desktop('click_control', {
-        pid: s.pid,
-        name: '2D Graphics Text Mode',
-        automationId: 'Item 4133',
-      });
+      const modeTextKey = getCustomKey('mode_text');
+      if (modeTextKey) {
+        await keys(modeTextKey, s.pid);
+      } else {
+        await desktop('click_control', {
+          pid: s.pid,
+          name: '2D Graphics Text Mode',
+          automationId: 'Item 4133',
+        });
+      }
+      await delay(120);
       const tRes = await labelPoints(
         snapshotId,
         withTitle.map((b) => ({
@@ -3744,7 +4122,8 @@ export async function drawGraphicsBox(
     drawn,
     titled,
     total: boxes.length,
-    verified: !failure && drawn === boxes.length,
+    ...(allPixelsOk !== undefined ? { pixelVerified: allPixelsOk, retriedBoxes } : {}),
+    verified: !failure && drawn === boxes.length && allPixelsOk !== false,
     ...(failure ? { failure } : {}),
   };
 }
@@ -4206,8 +4585,9 @@ export async function replaceScatteredInputs(
     throw new Error('Expected 1..40 total delete items (deletes + cleanupBoxes)');
   }
   for (const d of allDeletes) {
-    checkPoint(d.x, d.y, s.bounds);
-    if (d.kind === 'box') checkPoint(d.toX, d.toY, s.bounds);
+    const nd = normalizeDeleteItem(d);
+    checkPoint(nd.x, nd.y, s.bounds);
+    if (nd.kind === 'box') checkPoint(nd.toX, nd.toY, s.bounds);
   }
   const plannedTerms: PlaceTerminalItem[] = [
     ...(opts.terminals.items ?? []),
@@ -4442,6 +4822,7 @@ export type PipelineStep = {
     | 'save_project'
     | 'wait';
   args?: Record<string, any>;
+  continueOnError?: boolean;
 };
 
 export function summarizePipelineStep(toolName: string, res: any) {
@@ -4537,9 +4918,20 @@ async function runPipelineSteps(
       const a: any = { ...(step.args ?? {}) };
       if (curPid && !a.pid) a.pid = curPid;
       let res: any;
-      const needSnap = () => {
-        if (a.snapshotId) return a.snapshotId as string;
-        if (curSnapshotId) return curSnapshotId;
+      const needSnap = async (): Promise<string> => {
+        if (a.snapshotId && isSnapshotValid(a.snapshotId)) return a.snapshotId as string;
+        if (curSnapshotId && isSnapshotValid(curSnapshotId)) return curSnapshotId;
+        if (curPid) {
+          const fresh = await scanCanvas({
+            pid: curPid,
+            icBoxes: false,
+            pinTips: false,
+            logicDots: false,
+            returnImage: false,
+          });
+          curSnapshotId = fresh.snapshotId;
+          return fresh.snapshotId;
+        }
         throw new Error(`Pipeline step ${i} (${step.tool}) requires a snapshotId`);
       };
       try {
@@ -4590,49 +4982,49 @@ async function runPipelineSteps(
             res = await setupSheet(a);
             break;
           case 'delete_items':
-            res = await deleteItems(needSnap(), a.items, a);
+            res = await deleteItems(await needSnap(), a.items, a);
             break;
           case 'place_terminals':
-            res = await placeTerminals(needSnap(), a);
+            res = await placeTerminals(await needSnap(), a);
             break;
           case 'place_components':
-            res = await placeComponents(needSnap(), a);
+            res = await placeComponents(await needSnap(), a);
             break;
           case 'place_ic_block':
-            res = await placeIcBlock(needSnap(), a);
+            res = await placeIcBlock(await needSnap(), a);
             break;
           case 'rename_terminal':
-            res = await renameTerminal(needSnap(), a.items, a);
+            res = await renameTerminal(await needSnap(), a.items, a);
             break;
           case 'label_wires':
-            res = await labelWires(needSnap(), a.items, a.settleMs, a.series);
+            res = await labelWires(await needSnap(), a.items, a.settleMs, a.series);
             break;
           case 'pat_label':
-            res = await patLabel(needSnap(), a);
+            res = await patLabel(await needSnap(), a);
             break;
           case 'wire_bus_pins':
-            res = await wireBusPins(needSnap(), a);
+            res = await wireBusPins(await needSnap(), a);
             break;
           case 'connect_bus':
-            res = await connectBus(needSnap(), a);
+            res = await connectBus(await needSnap(), a);
             break;
           case 'block_move':
-            res = await blockMove(needSnap(), a);
+            res = await blockMove(await needSnap(), a);
             break;
           case 'edit_properties_batch':
             res = await editPropertiesBatch(a);
             break;
           case 'set_properties_at':
-            res = await setComponentPropertiesAt(needSnap(), a.x, a.y, a.properties);
+            res = await setComponentPropertiesAt(await needSnap(), a.x, a.y, a.properties);
             break;
           case 'draw_box':
-            res = await drawGraphicsBox(needSnap(), a.boxes, a);
+            res = await drawGraphicsBox(await needSnap(), a.boxes, a);
             break;
           case 'build_testbench':
-            res = await buildTestbench(needSnap(), a);
+            res = await buildTestbench(await needSnap(), a);
             break;
           case 'replace_scattered_inputs':
-            res = await replaceScatteredInputs(needSnap(), a);
+            res = await replaceScatteredInputs(await needSnap(), a);
             break;
           case 'audit_circuit':
             res = await auditCircuit(a.pid, { compact: true, ...a });
@@ -4685,7 +5077,7 @@ async function runPipelineSteps(
               );
             }
             if (a.pid) pipelineSelectionMode.delete(a.pid);
-            res = await keys(PROTEUS_KEY_MAP[a.key as ProteusKey], a.pid);
+            res = await keys(resolveProteusKey(a.key as ProteusKey), a.pid);
             break;
           }
           case 'control': {
@@ -4702,7 +5094,7 @@ async function runPipelineSteps(
             break;
           }
           case 'click': {
-            const snap = needSnap();
+            const snap = await needSnap();
             const b = await batch(
               snap,
               [
@@ -4753,6 +5145,7 @@ async function runPipelineSteps(
         };
         fullResults.push(failEntry);
         compactResults.push(failEntry);
+        if (step.continueOnError) continue;
         return {
           ok: false,
           completed: i,
@@ -4785,7 +5178,7 @@ async function runPipelineSteps(
           ? { step: i, tool: step.tool, ok: true, summary: summarizePipelineStep(step.tool, res) }
           : { step: i, tool: step.tool, ok: false, result: res },
       );
-      if (!stepOk) {
+      if (!stepOk && !step.continueOnError) {
         return {
           ok: false,
           completed: i,

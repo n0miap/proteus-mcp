@@ -147,6 +147,101 @@ public class DesktopNative {
   var rect=new System.Drawing.Rectangle(cx,cy,cw,ch);
   return src.Clone(rect,src.PixelFormat);
  }
+ public static System.Collections.Generic.Dictionary<string,object> DetectSheetBorder(System.Drawing.Bitmap bmp,int rx,int ry,int rw,int rh) {
+  int x0=Math.Max(0,Math.Min(rx,bmp.Width-1));
+  int y0=Math.Max(0,Math.Min(ry,bmp.Height-1));
+  int x1=x0+Math.Min(bmp.Width-x0,Math.Max(1,rw));
+  int y1=y0+Math.Min(bmp.Height-y0,Math.Max(1,rh));
+  var rect=new System.Drawing.Rectangle(0,0,bmp.Width,bmp.Height);
+  var data=bmp.LockBits(rect,System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+  try {
+   int stride=data.Stride;
+   var buf=new byte[stride*bmp.Height];
+   Marshal.Copy(data.Scan0,buf,0,buf.Length);
+   return DetectSheetBorderBuf(buf,stride,x0,y0,x1,y1);
+  } finally { bmp.UnlockBits(data); }
+ }
+ static System.Collections.Generic.Dictionary<string,object> DetectSheetBorderBuf(byte[] buf,int stride,int x0,int y0,int x1,int y1) {
+  var vCols=new System.Collections.Generic.List<int>();
+  var hRows=new System.Collections.Generic.List<int>();
+  int spanY=Math.Max(1,y1-y0);
+  int spanX=Math.Max(1,x1-x0);
+  int vNeed=Math.Max(20,(int)(spanY*0.35));
+  int hNeed=Math.Max(20,(int)(spanX*0.35));
+  for(int x=x0;x<x1;x++) {
+   int hits=0;
+   for(int y=y0;y<y1;y+=2) {
+    int i=y*stride+x*4;
+    if(buf[i]>=180 && buf[i+1]<=80 && buf[i+2]<=80) hits+=2;
+   }
+   if(hits>=vNeed) {
+    if(vCols.Count==0 || x-vCols[vCols.Count-1]>4) vCols.Add(x);
+   }
+  }
+  for(int y=y0;y<y1;y++) {
+   int hits=0;
+   for(int x=x0;x<x1;x+=2) {
+    int i=y*stride+x*4;
+    if(buf[i]>=180 && buf[i+1]<=80 && buf[i+2]<=80) hits+=2;
+   }
+   if(hits>=hNeed) {
+    if(hRows.Count==0 || y-hRows[hRows.Count-1]>4) hRows.Add(y);
+   }
+  }
+  int left=vCols.Count>0?vCols[0]:-1;
+  int right=vCols.Count>1?vCols[vCols.Count-1]:-1;
+  int top=hRows.Count>0?hRows[0]:-1;
+  int bottom=hRows.Count>1?hRows[hRows.Count-1]:-1;
+  bool isFit=(left>0 && right>left+200 && top>0 && bottom>top+200);
+  return new System.Collections.Generic.Dictionary<string,object>{
+   {"left",left},{"right",right},{"top",top},{"bottom",bottom},{"isFit",isFit}
+  };
+ }
+ public static System.Collections.Generic.Dictionary<string,object> SnapshotRoi(System.Drawing.Bitmap bmp,int rx,int ry,int rw,int rh,out byte[] pixels) {
+  int x0=Math.Max(0,Math.Min(rx,bmp.Width-1));
+  int y0=Math.Max(0,Math.Min(ry,bmp.Height-1));
+  int cw=Math.Max(1,Math.Min(rw,bmp.Width-x0));
+  int ch=Math.Max(1,Math.Min(rh,bmp.Height-y0));
+  var rect=new System.Drawing.Rectangle(x0,y0,cw,ch);
+  var data=bmp.LockBits(rect,System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+  pixels=new byte[cw*ch*4];
+  int greenPx=0, darkPx=0;
+  try {
+   for(int y=0;y<ch;y++) {
+    Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),pixels,y*cw*4,cw*4);
+    int ro=y*cw*4;
+    for(int x=0;x<cw;x++) {
+     int i=ro+x*4;
+     byte b=pixels[i], g=pixels[i+1], r=pixels[i+2];
+     if(r<=20 && g>=40 && g<=105 && b<=20) greenPx++;
+     if(r<95 && g<95 && b<95) darkPx++;
+    }
+   }
+  } finally { bmp.UnlockBits(data); }
+  using(var sha=System.Security.Cryptography.SHA256.Create()) {
+   var hBytes=sha.ComputeHash(pixels);
+   var sb=new StringBuilder(16);
+   for(int i=0;i<8;i++) sb.Append(hBytes[i].ToString("x2"));
+   return new System.Collections.Generic.Dictionary<string,object>{
+    {"x",x0},{"y",y0},{"width",cw},{"height",ch},{"hash",sb.ToString()},{"greenPx",greenPx},{"darkPx",darkPx}
+   };
+  }
+ }
+ public static System.Collections.Generic.Dictionary<string,object> DiffRoiBytes(byte[] before,byte[] after,int greenBefore,int greenAfter,int darkBefore,int darkAfter) {
+  int totalPx=Math.Min(before.Length,after.Length)/4;
+  int changed=0;
+  for(int i=0;i<totalPx*4;i+=4) {
+   int db=Math.Abs(before[i]-after[i]);
+   int dg=Math.Abs(before[i+1]-after[i+1]);
+   int dr=Math.Abs(before[i+2]-after[i+2]);
+   if(db+dg+dr>=24) changed++;
+  }
+  double ratio=totalPx>0?Math.Round((double)changed/totalPx,6):0;
+  return new System.Collections.Generic.Dictionary<string,object>{
+   {"totalPixels",totalPx},{"changedPixels",changed},{"changedRatio",ratio},
+   {"greenDelta",greenAfter-greenBefore},{"darkDelta",darkAfter-darkBefore},{"changed",(changed>0)}
+  };
+ }
  public static System.Collections.Generic.Dictionary<string,object> ScanCanvas(
    System.Drawing.Bitmap bmp,int rx,int ry,int rw,int rh,
    int[] scanX,int[] scanY,bool findBoxes,bool findDots,bool findPins,int[] probeXY,bool findLogicControls=false) {
@@ -162,7 +257,7 @@ public class DesktopNative {
    int stride=data.Stride;
    var buf=new byte[stride*bmp.Height];
    Marshal.Copy(data.Scan0,buf,0,buf.Length);
-   // 1. Wire scan lines (Proteus dark-green wires: R<=15, G=45..95, B<=15)
+   // 1. Wire scan lines (Proteus dark-green wires: R<=20, G=40..105, B<=20)
    var wiresX=new System.Collections.Generic.Dictionary<string,System.Collections.Generic.List<int>>();
    if(scanX!=null) {
     foreach(int sx in scanX) {
@@ -172,7 +267,7 @@ public class DesktopNative {
      for(int y=y0;y<y1;y++) {
       int idx=y*stride+sx*4;
       byte b=buf[idx],g=buf[idx+1],r=buf[idx+2];
-      bool isG=(r<=15 && g>=45 && g<=95 && b<=15);
+      bool isG=(r<=20 && g>=40 && g<=105 && b<=20);
       if(isG && !inRun){inRun=true;start=y;}
       else if(!isG && inRun){inRun=false;runs.Add((start+y-1)/2);}
      }
@@ -189,7 +284,7 @@ public class DesktopNative {
      for(int x=x0;x<x1;x++) {
       int idx=sy*stride+x*4;
       byte b=buf[idx],g=buf[idx+1],r=buf[idx+2];
-      bool isG=(r<=15 && g>=45 && g<=95 && b<=15);
+      bool isG=(r<=20 && g>=40 && g<=105 && b<=20);
       if(isG && !inRun){inRun=true;start=x;}
       else if(!isG && inRun){inRun=false;runs.Add((start+x-1)/2);}
      }
@@ -198,6 +293,7 @@ public class DesktopNative {
     }
    }
    result["wires"]=new System.Collections.Generic.Dictionary<string,object>{{"verticalScans",wiresX},{"horizontalScans",wiresY}};
+   result["sheetBorder"]=DetectSheetBorderBuf(buf,stride,x0,y0,x1,y1);
    // 2. Simulation logic dot detector (Red=HIGH, Blue=LOW, Yellow=CONTENTION, Gray=Hi-Z)
    if(findDots) {
     int rw2=x1-x0, rh2=y1-y0;
@@ -274,16 +370,18 @@ public class DesktopNative {
        if(w>=24 && w<=240) {
         int redTop=0;
         for(int tx=x;tx<ex;tx++){int ti=rowOff+tx*4; if(buf[ti+2]>=110 && buf[ti+2]<=155 && buf[ti+1]<=20 && buf[ti]<=20) redTop++;}
-        int ey=y;
+        int ey=y, vGap=0, vRedL=0, vRedR=0;
         while(ey<y1) {
          int li=ey*stride+x*4, ri=ey*stride+(ex-1)*4;
          bool lOk=(buf[li+2]>=110 && buf[li+2]<=155 && buf[li+1]<=20 && buf[li]<=20);
          bool rOk=(buf[ri+2]>=110 && buf[ri+2]<=155 && buf[ri+1]<=20 && buf[ri]<=20);
-         if(!lOk||!rOk) break;
-         ey++;
+         if(lOk && rOk) { vGap=0; vRedL++; vRedR++; ey++; }
+         else if((lOk || rOk) && vGap<2 && ey>y) { vGap++; if(lOk) vRedL++; if(rOk) vRedR++; ey++; }
+         else break;
         }
+        ey-=vGap;
         int h=ey-y;
-        if(redTop*10>=w*7 && h>=24 && h<=340) {
+        if(redTop*10>=w*7 && h>=24 && h<=340 && vRedL*10>=h*8 && vRedR*10>=h*8) {
          bool dup=false;
          foreach(var prev in rawBoxes) {
           if(Math.Abs(prev[0]-x)<=6 && Math.Abs(prev[1]-y)<=6 && Math.Abs(prev[2]-w)<=6 && Math.Abs(prev[3]-h)<=6) { dup=true; break; }
@@ -343,6 +441,7 @@ public class DesktopNative {
      }
     }
     var pinDeltas=new System.Collections.Generic.List<int>();
+    var pinDeltasAll=new System.Collections.Generic.List<int>();
     var pinRunAvgs=new System.Collections.Generic.List<double>();
     foreach(var b0 in rawBoxes) {
      int bx=b0[0], by=b0[1], bw=b0[2], bh=b0[3];
@@ -464,20 +563,34 @@ public class DesktopNative {
       rightPins.Sort((a,b)=>((int)a["y"]).CompareTo((int)b["y"]));
       topPins.Sort((a,b)=>((int)a["x"]).CompareTo((int)b["x"]));
       bottomPins.Sort((a,b)=>((int)a["x"]).CompareTo((int)b["x"]));
-      for(int i=1;i<leftPins.Count;i++){int d=(int)leftPins[i]["y"]-(int)leftPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
-      for(int i=1;i<rightPins.Count;i++){int d=(int)rightPins[i]["y"]-(int)rightPins[i-1]["y"]; if(d>=5 && d<=35) pinDeltas.Add(d);}
+      for(int i=1;i<leftPins.Count;i++){
+       int d=(int)leftPins[i]["y"]-(int)leftPins[i-1]["y"];
+       if(d>=5 && d<=35){
+        pinDeltasAll.Add(d);
+        if(!leftPins[i].ContainsKey("inverted") && !leftPins[i-1].ContainsKey("inverted")) pinDeltas.Add(d);
+       }
+      }
+      for(int i=1;i<rightPins.Count;i++){
+       int d=(int)rightPins[i]["y"]-(int)rightPins[i-1]["y"];
+       if(d>=5 && d<=35){
+        pinDeltasAll.Add(d);
+        if(!rightPins[i].ContainsKey("inverted") && !rightPins[i-1].ContainsKey("inverted")) pinDeltas.Add(d);
+       }
+      }
       Action<System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>> collectRuns=(plist)=>{
+       var cleanList=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
+       foreach(var pe in plist){ if(!pe.ContainsKey("inverted")) cleanList.Add(pe); }
        int rStart=0;
-       for(int i=1;i<=plist.Count;i++){
-        int d=(i<plist.Count)?((int)plist[i]["y"]-(int)plist[i-1]["y"]):-1;
-        int d0=(rStart+1<plist.Count)?((int)plist[rStart+1]["y"]-(int)plist[rStart]["y"]):-1;
-        if(i==plist.Count || d<5 || d>35 || Math.Abs(d-d0)>1){
+       for(int i=1;i<=cleanList.Count;i++){
+        int d=(i<cleanList.Count)?((int)cleanList[i]["y"]-(int)cleanList[i-1]["y"]):-1;
+        int d0=(rStart+1<cleanList.Count)?((int)cleanList[rStart+1]["y"]-(int)cleanList[rStart]["y"]):-1;
+        if(i==cleanList.Count || d<5 || d>35 || Math.Abs(d-d0)>1){
          int count=i-rStart;
          if(count>=3 && d0>=5 && d0<=35){
-          double avg=((int)plist[i-1]["y"]-(int)plist[rStart]["y"])/(double)(count-1);
+          double avg=((int)cleanList[i-1]["y"]-(int)cleanList[rStart]["y"])/(double)(count-1);
           pinRunAvgs.Add(avg);
          }
-         rStart=(i<plist.Count && d>=5 && d<=35 && Math.Abs(d-d0)>1)?(i-1):i;
+         rStart=(i<cleanList.Count && d>=5 && d<=35 && Math.Abs(d-d0)>1)?(i-1):i;
         }
        }
       };
@@ -490,16 +603,42 @@ public class DesktopNative {
      boxes.Add(boxObj);
     }
     result["icBoxes"]=boxes;
-    if(findPins && pinDeltas.Count>0) {
-     pinDeltas.Sort();
-     int p25=pinDeltas[pinDeltas.Count/4];
+    var activeDeltas=pinDeltas.Count>=2?pinDeltas:pinDeltasAll;
+    if(findPins && activeDeltas.Count>0) {
+     activeDeltas.Sort();
+     int p25=activeDeltas[activeDeltas.Count/4];
      double sum=0; int cntP=0;
      foreach(double ra in pinRunAvgs){ if(Math.Abs(ra-p25)<=1.25){ sum+=ra; cntP++; } }
      if(cntP==0){
-      foreach(int d in pinDeltas){ if(Math.Abs(d-p25)<=1){ sum+=d; cntP++; } }
+      foreach(int d in activeDeltas){ if(Math.Abs(d-p25)<=1){ sum+=d; cntP++; } }
      }
      double exactPitch=cntP>0 ? Math.Round(sum/cntP, 2) : (double)p25;
      result["gridPitchPx"]=exactPitch;
+    }
+   }
+   if(!result.ContainsKey("gridPitchPx")) {
+    // Estimate gridPitchPx from beige canvas grid-dot periodicity (regular darker dips vs background).
+    var gDists=new System.Collections.Generic.List<int>();
+    int sampleStepY=Math.Max(1,(y1-y0)/12);
+    for(int sy=y0+20;sy<y1-20;sy+=sampleStepY) {
+     int lastDip=-1; int rowOff=sy*stride;
+     for(int sx=x0+20;sx<x1-20;sx++) {
+      int idx=rowOff+sx*4;
+      byte b=buf[idx], g=buf[idx+1], r=buf[idx+2];
+      bool isDip=(r>=165 && r<=212 && g>=165 && g<=212 && b>=150 && b<=198 && Math.Abs(r-g)<=8);
+      if(isDip) {
+       if(lastDip>=0){ int d=sx-lastDip; if(d>=5 && d<=32) gDists.Add(d); }
+       lastDip=sx;
+       sx+=2;
+      }
+     }
+    }
+    if(gDists.Count>=12) {
+     var hist=new System.Collections.Generic.Dictionary<int,int>();
+     foreach(int d in gDists){ hist[d]=hist.ContainsKey(d)?hist[d]+1:1; }
+     int bestD=0, bestC=0;
+     foreach(var kv in hist){ if(kv.Value>bestC){ bestC=kv.Value; bestD=kv.Key; } }
+     if(bestD>=5 && bestC>=6) result["gridPitchPx"]=(double)bestD;
     }
    }
    // 4. Local probe sampler for LOGICPROBE boxes / pin dots (0 screenshots!)
@@ -623,6 +762,7 @@ if(!$dpiAware){try {$dpiAware=[DesktopNative]::SetProcessDPIAware()}catch{}}
 $dpiAware=[DesktopNative]::IsProcessDPIAware()
 if($Persistent -and $ParentPid -gt 0){[DesktopNative]::WatchParent($ParentPid)}
 $script:ToolbarCache=@{}
+$script:RoiCache=@{}
 function Ocr-BitmapRows([Drawing.Bitmap]$src,[string]$savePath='') {
  Add-Type -AssemblyName System.Runtime.WindowsRuntime
  $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
@@ -983,14 +1123,27 @@ try {
  $cacheScope=$cache.Activate()
  try {
   foreach ($win in $windows) {
-   $all.Add($win.GetUpdatedCache($cache))
-   $desc=$win.FindAll([Windows.Automation.TreeScope]::Descendants,$filter)
-   foreach ($el in $desc) {
-    if ($all.Count -ge 1600) {
-     if ($r.action -ne 'inspect' -or $r.scope) {throw 'Control limit exceeded; cannot establish selector uniqueness'}
+   for($uiaTry=0;$uiaTry -lt 2;$uiaTry++){
+    try {
+     $all.Add($win.GetUpdatedCache($cache))
+     $desc=$win.FindAll([Windows.Automation.TreeScope]::Descendants,$filter)
+     foreach ($el in $desc) {
+      if ($all.Count -ge 1600) {
+       if ($r.action -ne 'inspect' -or $r.scope) {throw 'Control limit exceeded; cannot establish selector uniqueness'}
+       break
+      }
+      $all.Add($el)
+     }
      break
+    } catch {
+     $msg=[string]$_.Exception.Message
+     if($uiaTry -eq 0 -and ($msg -match 'HwndProxyElementProvider|ElementNotAvailable|COMException' -or $_.Exception.GetBaseException() -is [Windows.Automation.ElementNotAvailableException] -or $_.Exception.GetBaseException() -is [Runtime.InteropServices.COMException])){
+      Start-Sleep -Milliseconds 80
+      $all.Clear()
+      continue
+     }
+     throw
     }
-    $all.Add($el)
    }
   }
  }finally{$cacheScope.Dispose()}
@@ -1042,6 +1195,9 @@ try {
    $out | ConvertTo-Json -Depth 6 -Compress
   }
   'scan_canvas' {
+   if($r.parkCursor -ne $false){
+    try { [void][DesktopNative]::SetCursorPos($rect.Left+80,$rect.Top+15) } catch {}
+   }
    Wait-DesktopIdle $proc 15 150
    $w=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
    if ($w -le 0 -or $height -le 0) {throw 'Invalid window bounds'}
@@ -1068,6 +1224,8 @@ try {
     $findLogic=($r.logicControls -eq $true)
     [int[]]$probeXY=if($null -ne $r.probeXY){@($r.probeXY | ForEach-Object {[int]$_})}else{$null}
     $scan=[DesktopNative]::ScanCanvas($bmp,$rx,$ry,$rw,$rh,$sx,$sy,$findBoxes,$findDots,$findPins,$probeXY,$findLogic)
+   $sbFull=[DesktopNative]::DetectSheetBorder($bmp,163,130,[Math]::Max(1,$w-167),[Math]::Max(1,$height-170))
+   $scan['sheetBorder']=$sbFull
     if($r.output){
      $cropped=[DesktopNative]::CropBitmap($bmp,$rx,$ry,$rw,$rh)
      try{$cropped.Save($r.output,[Drawing.Imaging.ImageFormat]::Png)}finally{$cropped.Dispose()}
@@ -1081,6 +1239,7 @@ try {
     capture=$capture;dpiAware=$dpiAware;
     clipRect=@{left=$clip.Left;top=$clip.Top;right=$clip.Right;bottom=$clip.Bottom};
     wires=$scan['wires'];
+    sheetBorder=$scan['sheetBorder'];
     icBoxes=$scan['icBoxes'];
     logicDots=$scan['logicDots']
    }
@@ -1089,6 +1248,96 @@ try {
    if($scan.ContainsKey('logicControls')){$out.logicControls=$scan['logicControls']}
    if($r.output){$out.path=$r.output}
    $out | ConvertTo-Json -Depth 8 -Compress
+  }
+  'capture_roi' {
+   if($r.parkCursor -ne $false){
+    try { [void][DesktopNative]::SetCursorPos($rect.Left+80,$rect.Top+15) } catch {}
+   }
+   Wait-DesktopIdle $proc 15 80
+   $w=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
+   if ($w -le 0 -or $height -le 0) {throw 'Invalid window bounds'}
+   $bmp=[Drawing.Bitmap]::new($w,$height); $g=[Drawing.Graphics]::FromImage($bmp)
+   $meta=$null; [byte[]]$pix=$null
+   try {
+    $dc=$g.GetHdc()
+    try{$printed=[DesktopNative]::PrintWindow($h,$dc,2)}finally{$g.ReleaseHdc($dc)}
+    if(!$printed -or [DesktopNative]::IsBlack($bmp)){$g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)}
+    $rx=if($r.region){[int]$r.region.x}else{163}
+    $ry=if($r.region){[int]$r.region.y}else{130}
+    $rw=if($r.region){[int]$r.region.width}else{[Math]::Max(1,$w-167)}
+    $rh=if($r.region){[int]$r.region.height}else{[Math]::Max(1,$height-184)}
+    $meta=[DesktopNative]::SnapshotRoi($bmp,$rx,$ry,$rw,$rh,[ref]$pix)
+   } finally {$g.Dispose();$bmp.Dispose()}
+   if($script:RoiCache.Count -gt 24){$script:RoiCache.Clear()}
+   $tok=[Guid]::NewGuid().ToString('N')
+   $script:RoiCache[$tok]=@{pixels=$pix;greenPx=[int]$meta['greenPx'];darkPx=[int]$meta['darkPx'];x=[int]$meta['x'];y=[int]$meta['y'];width=[int]$meta['width'];height=[int]$meta['height']}
+   @{token=$tok;pid=$proc.Id;x=$meta['x'];y=$meta['y'];width=$meta['width'];height=$meta['height'];hash=$meta['hash'];greenPx=$meta['greenPx'];darkPx=$meta['darkPx']} | ConvertTo-Json -Compress
+  }
+  'diff_roi' {
+   $tok=[string]$r.token
+   if(!$tok -or !$script:RoiCache.ContainsKey($tok)){throw 'ROI token missing or expired'}
+   $prev=$script:RoiCache[$tok]
+   if($r.parkCursor -ne $false){
+    try { [void][DesktopNative]::SetCursorPos($rect.Left+80,$rect.Top+15) } catch {}
+   }
+   Wait-DesktopIdle $proc 15 100
+   $w=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
+   if ($w -le 0 -or $height -le 0) {throw 'Invalid window bounds'}
+   $bmp=[Drawing.Bitmap]::new($w,$height); $g=[Drawing.Graphics]::FromImage($bmp)
+   $meta=$null; [byte[]]$pix=$null
+   try {
+    $dc=$g.GetHdc()
+    try{$printed=[DesktopNative]::PrintWindow($h,$dc,2)}finally{$g.ReleaseHdc($dc)}
+    if(!$printed -or [DesktopNative]::IsBlack($bmp)){$g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)}
+    $rx=if($r.region){[int]$r.region.x}else{[int]$prev.x}
+    $ry=if($r.region){[int]$r.region.y}else{[int]$prev.y}
+    $rw=if($r.region){[int]$r.region.width}else{[int]$prev.width}
+    $rh=if($r.region){[int]$r.region.height}else{[int]$prev.height}
+    $meta=[DesktopNative]::SnapshotRoi($bmp,$rx,$ry,$rw,$rh,[ref]$pix)
+   } finally {$g.Dispose();$bmp.Dispose()}
+   if($r.keep -ne $true){$script:RoiCache.Remove($tok)}
+   $diff=[DesktopNative]::DiffRoiBytes([byte[]]$prev.pixels,$pix,[int]$prev.greenPx,[int]$meta['greenPx'],[int]$prev.darkPx,[int]$meta['darkPx'])
+   @{token=$tok;pid=$proc.Id;totalPixels=$diff['totalPixels'];changedPixels=$diff['changedPixels'];changedRatio=$diff['changedRatio'];greenDelta=$diff['greenDelta'];darkDelta=$diff['darkDelta'];changed=$diff['changed']} | ConvertTo-Json -Compress
+  }
+  'check_fit' {
+   Wait-DesktopIdle $proc 10 80
+   $w=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
+   if ($w -le 0 -or $height -le 0) {throw 'Invalid window bounds'}
+   $bmp=[Drawing.Bitmap]::new($w,$height); $g=[Drawing.Graphics]::FromImage($bmp)
+   try {
+    $dc=$g.GetHdc()
+    try{$printed=[DesktopNative]::PrintWindow($h,$dc,2)}finally{$g.ReleaseHdc($dc)}
+    if(!$printed -or [DesktopNative]::IsBlack($bmp)){$g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)}
+    $sb=[DesktopNative]::DetectSheetBorder($bmp,163,130,[Math]::Max(1,$w-167),[Math]::Max(1,$height-170))
+   } finally {$g.Dispose();$bmp.Dispose()}
+   @{pid=$proc.Id;sheetBorder=$sb;isFit=[bool]$sb['isFit']} | ConvertTo-Json -Compress
+  }
+  'dismiss_modal' {
+   $closed=$false; $method='none'; $title=''
+   $modalH=[DesktopNative]::ExportDialog($proc.Id)
+   if($modalH -ne [IntPtr]::Zero){
+    $tb=[Text.StringBuilder]::new(256); [void][DesktopNative]::GetWindowText($modalH,$tb,256); $title=$tb.ToString()
+    try {
+     $mEl=[Windows.Automation.AutomationElement]::FromHandle($modalH)
+     $btnCond=[Windows.Automation.AndCondition]::new(
+      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty,'Button'),
+      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Cancel')
+     )
+     $cBtn=$mEl.FindFirst([Windows.Automation.TreeScope]::Descendants,$btnCond)
+     if($null -ne $cBtn){
+      $bp=$null
+      if($cBtn.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$bp)){ $bp.Invoke(); $method='cancel_invoke' }
+      else { $cr=[IntPtr]::Zero; [void][DesktopNative]::SendMessageTimeout([IntPtr]$cBtn.Current.NativeWindowHandle,245,[IntPtr]::Zero,$null,2,1000,[ref]$cr); $method='cancel_bm_click' }
+     }
+    } catch {}
+    if($method -eq 'none'){
+     $cr=[IntPtr]::Zero; [void][DesktopNative]::SendMessageTimeout($modalH,16,[IntPtr]::Zero,$null,2,1000,[ref]$cr); $method='wm_close'
+    }
+    $sw=[Diagnostics.Stopwatch]::StartNew()
+    while($sw.ElapsedMilliseconds -lt 600 -and [DesktopNative]::IsWindowVisible($modalH)){ Start-Sleep -Milliseconds 25 }
+    $closed=![DesktopNative]::IsWindowVisible($modalH)
+   }
+   @{pid=$proc.Id;closed=$closed;method=$method;title=$title} | ConvertTo-Json -Compress
   }
   {$_ -in 'click','batch'} {
    $steps=Get-DesktopSteps $r
@@ -1156,6 +1405,11 @@ try {
    [void][DesktopNative]::SetCursorPos($point.X,$point.Y)
    Wait-DesktopIdle $proc 20
    $actual=[Windows.Forms.Cursor]::Position
+   if([Math]::Abs($actual.X-$point.X) -gt 2 -or [Math]::Abs($actual.Y-$point.Y) -gt 2){
+    [void][DesktopNative]::SetCursorPos($point.X,$point.Y)
+    Wait-DesktopIdle $proc 25
+    $actual=[Windows.Forms.Cursor]::Position
+   }
    if([Math]::Abs($actual.X-$point.X) -gt 2 -or [Math]::Abs($actual.Y-$point.Y) -gt 2){
     $clip=[DesktopNative+RECT]::new(); [void][DesktopNative]::GetClipCursor([ref]$clip)
     throw "Cursor clipped or moved; expected=($($point.X),$($point.Y)) actual=($($actual.X),$($actual.Y)) clipRect=($($clip.Left),$($clip.Top),$($clip.Right),$($clip.Bottom)); input cancelled"

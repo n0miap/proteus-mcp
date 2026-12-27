@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PersistentHelper, HELPER_TIMEOUT } from './helper.js';
-import { ROOT, ARTIFACTS, config, run, id } from './common.js';
+import { ROOT, ARTIFACTS, config, run, id, getCustomKey } from './common.js';
 export type Control = {
   name: string;
   automationId: string;
@@ -22,6 +22,7 @@ export type Inspection = {
   controls: Control[];
 };
 let helper: PersistentHelper | undefined;
+let desktopQueue: Promise<unknown> = Promise.resolve();
 export function closeDesktopHelper() {
   helper?.close();
   helper = undefined;
@@ -33,7 +34,16 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
     closeDesktopHelper();
     process.exit(0);
   });
-export async function desktop(
+export function desktop(
+  action: string,
+  args: Record<string, unknown> = {},
+  app = 'proteus',
+): Promise<any> {
+  const next = desktopQueue.then(() => runDesktopRaw(action, args, app));
+  desktopQueue = next.catch(() => {});
+  return next;
+}
+async function runDesktopRaw(
   action: string,
   args: Record<string, unknown> = {},
   app = 'proteus',
@@ -163,6 +173,7 @@ export function compactScanResult(scan: any, includePinTips = false) {
     out.logicDots = ld;
   }
   if (scan.probeValues) out.probeValues = scan.probeValues;
+  if (scan.sheetBorder) out.sheetBorder = scan.sheetBorder;
   if (scan.wires) out.wires = scan.wires;
   if (scan.logicControls) out.logicControls = scan.logicControls;
   return out;
@@ -204,6 +215,8 @@ export const PROTEUS_KEY_MAP = {
   zoom_in: '{F6}',
   zoom_out: '{F7}',
   center_cursor: '{F5}',
+  page_up: '{PGUP}',
+  page_down: '{PGDN}',
   pat: 'a',
   property_assignment: 'a',
   toggle_grid: 'g',
@@ -256,6 +269,13 @@ function registerSnapshot(pid: number, title: string, bounds: Inspection['bounds
   for (const [key, old] of snapshots) if (now - old.time > SNAPSHOT_TTL_MS) snapshots.delete(key);
   snapshots.set(snapshotId, { pid, title, bounds, time: now, path: shotPath });
   return snapshotId;
+}
+export function resolveProteusKey(key: ProteusKey): string {
+  return getCustomKey(key) ?? PROTEUS_KEY_MAP[key];
+}
+export function isSnapshotValid(snapshotId: string): boolean {
+  const s = snapshots.get(snapshotId);
+  return Boolean(s && Date.now() - s.time <= SNAPSHOT_TTL_MS);
 }
 export function snapshotTarget(snapshotId: string) {
   const s = snapshots.get(snapshotId);
@@ -467,6 +487,7 @@ export async function scanCanvas(opts: ScanCanvasOptions = {}) {
   const hasWireScan = Boolean(opts.scanX?.length || opts.scanY?.length);
   if (!slim || hasWireScan) out.wires = r.wires;
   if (opts.icBoxes !== false && r.icBoxes !== undefined) out.icBoxes = r.icBoxes;
+  if (r.sheetBorder !== undefined) out.sheetBorder = r.sheetBorder;
   if (r.gridPitchPx !== undefined) out.gridPitchPx = r.gridPitchPx;
   if (opts.logicDots !== false && r.logicDots !== undefined) {
     if (slim) {
@@ -509,6 +530,50 @@ export function assertSafeCanvasPoint(
     }
   }
 }
+export const captureRoi = (
+  pid: number,
+  region: { x: number; y: number; width: number; height: number },
+) =>
+  desktop('capture_roi', { pid, region }) as Promise<{
+    token: string;
+    pid: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    hash: string;
+    greenPx: number;
+    darkPx: number;
+  }>;
+export const diffRoi = (
+  pid: number,
+  token: string,
+  region?: { x: number; y: number; width: number; height: number },
+  keep = false,
+) =>
+  desktop('diff_roi', { pid, token, region, keep }) as Promise<{
+    token: string;
+    pid: number;
+    totalPixels: number;
+    changedPixels: number;
+    changedRatio: number;
+    greenDelta: number;
+    darkDelta: number;
+    changed: boolean;
+  }>;
+export const checkFit = (pid?: number) =>
+  desktop('check_fit', { pid }) as Promise<{
+    pid: number;
+    isFit: boolean;
+    sheetBorder: { left: number; right: number; top: number; bottom: number; isFit: boolean };
+  }>;
+export const dismissModal = (pid?: number) =>
+  desktop('dismiss_modal', { pid }) as Promise<{
+    pid: number;
+    closed: boolean;
+    method: string;
+    title: string;
+  }>;
 export const listWindows = () =>
   desktop('list_windows') as Promise<{ pid: number; title: string }[]>;
 export const closeWindow = (pid: number, force = false) =>

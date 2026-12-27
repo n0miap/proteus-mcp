@@ -520,10 +520,14 @@ if (app === 'keil') {
             }),
             z.object({
               kind: z.literal('box'),
-              x: z.number().int().nonnegative(),
-              y: z.number().int().nonnegative(),
-              toX: z.number().int().nonnegative(),
-              toY: z.number().int().nonnegative(),
+              x: z.number().int().nonnegative().optional(),
+              y: z.number().int().nonnegative().optional(),
+              toX: z.number().int().nonnegative().optional(),
+              toY: z.number().int().nonnegative().optional(),
+              x1: z.number().int().nonnegative().optional(),
+              y1: z.number().int().nonnegative().optional(),
+              x2: z.number().int().nonnegative().optional(),
+              y2: z.number().int().nonnegative().optional(),
               steps: z.number().int().min(2).max(25).default(6),
             }),
           ]),
@@ -533,6 +537,7 @@ if (app === 'keil') {
       settleMs: z.number().int().min(15).max(500).default(40),
       rescanAfter: z.boolean().default(false),
       verify: z.boolean().default(false),
+      verifyPixels: z.boolean().default(false),
     },
     (a) =>
       proteus.deleteItems(a.snapshotId, a.items, {
@@ -540,6 +545,7 @@ if (app === 'keil') {
         settleMs: a.settleMs,
         rescanAfter: a.rescanAfter,
         verify: a.verify,
+        verifyPixels: a.verifyPixels,
       }),
     true,
   );
@@ -574,6 +580,7 @@ if (app === 'keil') {
       guardCanvasEdge: z.boolean().default(true),
       rescanAfter: z.boolean().default(false),
       verify: z.boolean().default(false),
+      verifyPixels: z.boolean().default(true),
     },
     (a) => proteus.placeTerminals(a.snapshotId, a),
     true,
@@ -738,6 +745,7 @@ if (app === 'keil') {
       y: z.number().int().nonnegative().optional(),
       steps: z.number().int().min(1).max(8).optional(),
       rescanAfter: z.boolean().default(true),
+      verifyFit: z.boolean().default(true),
     },
     (a) => proteus.proteusView(a),
     true,
@@ -797,6 +805,10 @@ if (app === 'keil') {
         .max(16)
         .optional(),
       labels: z.array(z.string().min(1).max(64)).max(16).optional(),
+      order: z.enum(['as_is', 'inside_out']).default('as_is'),
+      rejectOverlap: z.boolean().default(false),
+      gridPitchPx: z.number().positive().max(60).optional(),
+      verifyPixels: z.boolean().default(true),
       pins: z
         .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
         .max(24)
@@ -835,6 +847,7 @@ if (app === 'keil') {
       settleMs: z.number().int().min(15).max(500).default(35),
       guardCanvasEdge: z.boolean().default(true),
       style: z.string().max(40).default('2D GRAPHIC'),
+      verifyPixels: z.boolean().default(true),
     },
     (a) => proteus.drawGraphicsBox(a.snapshotId, a.boxes, a),
     true,
@@ -1145,7 +1158,7 @@ if (app === 'keil') {
       pid,
       key: keyEnum,
     },
-    (a) => ui.keys(ui.PROTEUS_KEY_MAP[a.key as ui.ProteusKey], a.pid),
+    (a) => ui.keys(ui.resolveProteusKey(a.key as ui.ProteusKey), a.pid),
     true,
   );
   tool(

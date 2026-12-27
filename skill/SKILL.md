@@ -3,7 +3,7 @@ name: proteus-automation
 description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mcp for schematic capture, component editing, netlist/BOM audit, parameter sweeps, multi-toolchain HEX/ELF firmware loading, and simulation. Use whenever creating, editing, auditing, optimizing, or simulating circuits in Proteus.
 ---
 
-# Proteus Automation Workflow (v2.5 — Universal IC Pinouts, Zero-Stutter Flow, Golden SDF Gate & PAT Guard)
+# Proteus Automation Workflow (v2.6 — Pixel-Verified Macros, Layout Craft Engine, Universal IC Pinouts & Custom Keymap)
 
 > **IC Pinout & Geometry Catalog**: ALWAYS read [references/proteus-ic-pinouts.md](references/proteus-ic-pinouts.md) before placing or wiring any IC/gate (`74LS00/02/04/08/32/74/86/138/153/157/161/173/195/245/257/283`, `6264`, `NE555`, `LOGICSTATE/TOGGLE/PROBE`, `DEFAULT`, `GROUND`, `POWER`). Contains exact box `W×H`, SDF pin names (`$` vs non-`$`), pin order/gaps, airy pitches, and Proteus 8.17 model quirks (including **`74LS195` pin 3 active-HIGH `K` vs real TI `~K`**).
 
@@ -33,14 +33,15 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
 | `proteus_open_project` | `{ file, autoRecovery="yes", closeExisting=false }` |
 | `proteus_clone_project` | `{ file, mode="full"\|"module", openAfter=false, autoRecovery="yes" }` |
 | `proteus_save_project` | `{ file, pid?, allowOriginal=false }` |
-| `proteus_view` | `{ pid?, action: "fit"\|"zoom_in"\|"zoom_out"\|"center_at", x?, y?, steps?, rescanAfter=true }` |
-| `proteus_scan_canvas` | `{ pid?, icBoxes=true, pinTips?, logicDots=true, probePoints?, compact=true, returnImage=false }` |
+| `proteus_view` | `{ pid?, action: "fit"\|"zoom_in"\|"zoom_out"\|"center_at", x?, y?, steps?, rescanAfter=true, verifyFit=true }` |
+| `proteus_scan_canvas` | `{ pid?, icBoxes=true, pinTips?, logicDots=true, probePoints?, compact=true, returnImage=false }` *(parks cursor + detects `sheetBorder`)* |
 | `proteus_inspect` | `{ pid?, scope?: "dialogs"\|"export"\|"devices", filter?, maxItems=60, verbose=false }` |
-| `proteus_place_ic_block` | `{ snapshotId, part, x, y, orientation="default", pins?: {pin: net\|"GND"\|"VCC"\|"NC"}, marginGrids=2, forceOverlap=false, verify=false }` |
-| `proteus_place_terminals` | `{ snapshotId, terminalType="DEFAULT", orientation="default", items?, series?, pickupPoint?, gridPitchPx?, verify=false }` |
-| `proteus_rename_terminal` | `{ snapshotId, items: [{x, y, label}], settleMs=45, verify=false }` |
-| `proteus_draw_box` | `{ snapshotId, boxes: [{x1, y1, x2, y2, title?}], style="2D GRAPHIC" }` |
-| `proteus_delete_items` | `{ snapshotId, method="auto", items: [{kind:"point"\|"box", ...}] }` |
+| `proteus_place_ic_block` | `{ snapshotId, part, x, y, orientation="default", pins?: {pin: net\|"GND"\|"VCC"\|"NC"}, marginGrids=2, forceOverlap=false, verify=false }` *(0-bend POWER/GND)* |
+| `proteus_place_terminals` | `{ snapshotId, terminalType="DEFAULT", orientation="default", items?, series?, pickupPoint?, gridPitchPx?, verifyPixels=true, verify=false }` |
+| `proteus_rename_terminal` | `{ snapshotId, items: [{x, y, label}], settleMs=45, verify=false }` *(auto `ESC` clears red highlight)* |
+| `proteus_draw_box` | `{ snapshotId, boxes: [{x1, y1, x2, y2, title?}], style="2D GRAPHIC", verifyPixels=true }` *(1× retry on box-#0 drop)* |
+| `proteus_delete_items` | `{ snapshotId, method="auto", items: [{kind:"point"\|"box", x/y/toX/toY or x1/y1/x2/y2}], verifyPixels=false }` |
+| `proteus_connect_bus` | `{ snapshotId, mode: "bus"\|"rail", from?, to?, waypoints?, labels?, order="as_is"\|"inside_out", rejectOverlap=false, gridPitchPx?, verifyPixels=true }` |
 | `proteus_pat_label` | `{ snapshotId, propertyString, count=0, increment=1, action="Assign", applyTo="On Click", points?, series? }` |
 | `proteus_audit_circuit` | `{ pid?, compact=true, verbose=false, focusRefs?, requiredNets?, ignoreIsolated?, verifySpec?: {icPins, gates, requiredProbes, requiredControls} }` |
 | `proteus_sim_test` | `{ pid?, snapshotId?, testbenchMapPath?, steps, ensureRunning=true, stopAfter=false, compact=true }` |
@@ -51,9 +52,11 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
 
 2. **Observe in RAM (~50ms, 0 PNGs)**:
    - Call `proteus_scan_canvas(icBoxes=true, pinTips=true, logicDots=true, logicControls?, probePoints?)` — returns deduplicated IC boxes, **exact red IC pin tips (`pins.left/right/top/bottom`, including bubble pins `inverted: true`)**, **floating-point `gridPitchPx`** (zero cumulative row drift), dark-blue `LOGICSTATE=0` + red `LOGICSTATE=1`/`LOGICPROBE` detection, live logic dots (Red=`HIGH`, Blue=`LOW`, Gray=`Hi-Z`, Yellow=`CONTENTION`), named `probeValues`, and a reusable 5-minute `snapshotId`.
-3. **v2.5 High-Speed Macros & Tools**:
-   - **`proteus_pipeline` (1..60 steps) & `proteus_run_plan` (1..120 steps)**: chain sequential steps fail-fast in ONE call with shared `Selection Mode` caching (`open_project`, `status`, `view`, `setup_sheet`, `delete_items`, `place_terminals`, `place_components`, `place_ic_block`, `rename_terminal`, `label_wires`, `pat_label`, `wire_bus_pins`, `connect_bus`, `block_move`, `edit_properties_batch`, `set_properties_at`, `draw_box`, `build_testbench`, `replace_scattered_inputs`, `audit_circuit`, `simulation`, `sim_test`, `truth_table`, `read_logs`, `close_tool_windows`, `scan_canvas`, `menu`, `keys`, `control`, `click`, `restart_project`, `save_project`, `wait`). `proteus_run_plan` writes the full JSON report to `artifacts/`.
-   - **`proteus_place_ic_block`**: catalog-backed (24 parts in `data/ic-pinouts.json`) with automatic anti-overlap guard, live `pinTips` matching, `DEFAULT`/`GROUND`/`POWER` placement + labeling, and model quirk reporting.
+3. **v2.6 High-Speed Macros, Pixel Verification & Tools**:
+   - **In-RAM Pixel-Diff Verification + 1× Auto-Retry**: `proteus_draw_box`, `proteus_place_terminals`, and `proteus_connect_bus` default to `verifyPixels: true` (~80–120ms, 0 PNGs) using `capture_roi`/`diff_roi`; `proteus_view(action="fit")` defaults to `verifyFit: true` verifying Proteus's blue sheet border and retrying via `Zoom Entire Sheet`.
+   - **UIA Serialization & Resilience**: `desktop()` serializes calls via an in-process queue; `desktop.ps1` retries transient `HwndProxyElementProvider` / `COMException` errors, parks cursor away before `PrintWindow` so `X-Cursor` never hides IC edges, retries `Cursor clipped or moved` once, and fixes `74LS138` bubble-pin box detection & `gridPitchPx` calculation.
+   - **`proteus_pipeline` (1..60 steps) & `proteus_run_plan` (1..120 steps)**: supports per-step `continueOnError: true`, auto-refreshes expired `snapshotId` via `scanCanvas`, and keeps shared `Selection Mode` caching.
+   - **`proteus_place_ic_block`**: catalog-backed (24 parts in `data/ic-pinouts.json` v2.6 — exact `74LS138` `boxH=9` offsets `6,7,8` and `74LS283` `boxH=12` `C0/C4=11`) with automatic anti-overlap guard, **0-bend `POWER`/`GROUND` orientation** (`choosePowerGroundOrientation`), live `pinTips` matching, and model quirk reporting.
    - **`proteus_rename_terminal`**: reliable `Selection Mode` double-click + `Ctrl+A` + `Backspace` + Unicode text + `Enter` rename (bypasses `pat_label` no-op and ComboBox `set_value` bugs).
    - **`proteus_pat_label`**: high-speed Property Assignment Tool (`A` key) macro (`NET=BUS#`, `count`, `increment`, `Assign`/`Hide`/`Show`, `On Click`/`Local Tagged`) — labels 8–40 sequential bus pins/terminals in **1 dialog + 1 batch click (~9× faster)**. Includes **two-layer `patTouchedPids` click-poison guard** (`ESC`×2 + `Selection Mode` in `finally`, plus sandbox-only auto save/close/reopen/retry if `LOGICSTATE` clicks freeze).
    - **`proteus_status` & `proteus_view`**: instant orientation and clean zoom/pan (`fit`, `zoom_in`, `zoom_out`, `center_at`). **NEVER single-click the top-left Overview box** (traps `ClipCursor`).
@@ -71,12 +74,25 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
    - **`proteus_audit_circuit` (Mandatory IC-Level Guard)**: ALWAYS inspect **`isolatedByRef`** (grouped per IC!), pass **`requiredNets`** (e.g. `[{ref:"U2", nets:["BUS0..BUS7"]}]`) + **`ignoreIsolated`** (`"U1.D0..D3"`, `"U13.*"`), and use **`saveBaseline` / `diffFromBaseline`** (`newIsolatedPins` / `resolvedIsolatedPins`) before/after edits so a disconnected bus like `U2.B0..B7` can NEVER slip through!
    - **`proteus_sim_test`, `proteus_truth_table` & `proteus_read_logs(openSimLog=true, titlePattern?)`**: zero-screenshot idempotent `set`/`writeBus`/`pulse`/hex `expectBus` + nearest-IC contention diagnosis + Qt **`QTool` `PrintWindow` + offline Windows OCR** reader (~130ms, zero clipboard touch) for `Simulation Log`, `Memory Contents - U7` (parses `memoryBytes` hex map), and `Watch Window`.
 
-## 3. Verified Proteus 8.17 Hotkeys & User UI/UX Preferences
-- **Verified Hotkeys (`proteus_keys`)**:
-  - `P` (`pick_devices`): Pick Devices dialog | `A` (`pat` / `property_assignment`): Property Assignment Tool (`NET=BUS#` click-assign)
-  - `F5` (`center_cursor`): Center at cursor | `F6` (`zoom_in`) | `F7` (`zoom_out`) | `F8` (`zoom_fit`)
-  - `G` (`toggle_grid`) | `O` (`set_origin`) | `W` (`toggle_war`, Wire Auto-Router) | `R` (`redraw`)
-  - `E` (`find_component`) | `Ctrl+E` (`edit_properties`) | `Ctrl+Z`/`Ctrl+Y` (`undo`/`redo`) | `Ctrl+S` (`save`) | `+`/`-` (`rotate_ccw`/`rotate_cw`) | `Ctrl+M` (`mirror_x`) | `F12` (`run_sim`)
+## 3. Schematic Craft & Layout Playbook (Hard Rules)
+1. **Input-Left → Output-Right Flow (`mirror_x` > `rotate`)**: Keep signal flow smooth left-to-right; prefer **`mirror_x`** over rotating chips sideways so block diagrams remain readable at a glance.
+2. **Pull Multi-Bit Buses Inside-Out (`order: "inside_out"`)**:
+   - When bits run **`0 → 7` top-to-bottom**, pull **bit 7 FIRST** (innermost lane) down to **bit 0 LAST** (outermost lane) so you never have to pre-aim space for inner lanes.
+   - Reverse (`7 → 0`): pull bit 0 first. Mirror fan-in/fan-out symmetrically (e.g., `2X0..2X3` mirrors `1X0..1X3`) for **0 wire crossings**.
+3. **Straight-First / Zero Wasted Bends**:
+   - Rotate `POWER`/`GROUND` terminals for **0-bend** straight ties (`choosePowerGroundOrientation`: e.g. `POWER` on left pin → `rotate_ccw`; `GROUND` on left pin → `rotate_cw`).
+   - Route level pins straight (0 bends) or with a direct 2-bend step — **never** climb into a top corridor U-detour when a straight path exists.
+4. **Space-First, Shrink-Later & Staggered Columns**: Leave generous room while wiring (or split dense gates into 2 staggered/interleaved columns like `U17`/`U18` XORs to avoid crowding the Test Bench), then shift/shrink ICs after wiring (e.g. shifting `74LS153` `+1g` right yields dead-straight `1E/2E → GND`).
+5. **Zero Wire Overlap & Text Clearance**: Keep every parallel wire on its own grid lane (`detectCollinearWireOverlaps`); never run wires over IC refdes/part text (`74LS195`, `74LS153`) or through `GND`/`POWER` symbol bounding boxes — nudge control rails (`SU`, etc.) slightly to leave clean breathing room for labels.
+6. **Measure Before Drawing**: Always read live `gridPitchPx` and exact pin coordinates first (and use `>= 9.0 px/grid` for dense `1g`-spaced pins!) to avoid costly mis-clicks and rework.
+7. **Short `DEFAULT` Terminals for Long Cross-Module Enables**: For global/branch enable signals spanning multiple framed modules (`EN_ADD`, `EN_LOGIC`, `EN_SHIFT`), prefer labeled `DEFAULT` terminals at source + destinations **plus** dedicated Test Bench mode probes instead of sprawling long vertical wires across boxes.
+8. **High-DPI Report Exports**: Use Proteus `File -> Export Graphics -> Export Bitmap` (300 DPI) or `Export SVG File` for static schematic figures; pair with `PrintWindow` captures during live simulation to show red/blue/gray logic dots.
+
+## 4. Verified Proteus 8.17 Hotkeys, Optional `customKeys` & User Preferences
+- **Built-in Hotkeys (`proteus_keys`)**:
+  - `P` (`pick_devices`) | `A` (`pat`) | `F5` (`center_cursor`) | `F6` (`zoom_in`) | `F7` (`zoom_out`) | `F8` (`zoom_fit`) | `PgUp`/`PgDn` (`page_up`/`page_down` — sheet switch)
+  - `G` (`toggle_grid`) | `O` (`set_origin`) | `W` (`toggle_war`) | `R` (`redraw`) | `E` (`find_component`) | `Ctrl+E` (`edit_properties`) | `Ctrl+Z`/`Ctrl+Y` | `Ctrl+S` | `+`/`-` (`rotate_ccw`/`rotate_cw`) | `Ctrl+M` (`mirror_x`) | `F12` (`run_sim`)
+- **Optional `config.json` `customKeys` (Pro Keymap acceleration)**: If mapped in `System -> Set Keyboard Mapping`, `proteus-mcp` automatically prefers shortcuts for `mirror_y` (`Ctrl+Shift+M`), `mode_terminals`/`mode_box`/`mode_text` (`Alt+1..6`), `export_bitmap`/`export_svg` (`Ctrl+Shift+B`/`G`), and `netlist_compiler` (`Ctrl+Shift+N`), falling back cleanly to toolbar/menu clicks when unset.
 - **User Schematic Style & Conventions (Always Follow)**:
   - **Net naming**: `~` overbar prefix for active-LOW signals (`~WE`, `~MW`, `~RO`, `~MI`, `~CO`), individual labeled `DEFAULT` terminals (no blue Buses Mode unless requested).
   - **`LOGICTOGGLE` vs `LOGICSTATE`**:
@@ -93,7 +109,11 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
     - On large sheets (`A1`/`A0`), use deterministic zone jumps (`fit -> center_at(fitX, fitY) -> zoom_in(3)`) so modules never drift or overlap.
   - **Verification**: always stop simulation before editing, verify with `proteus_audit_circuit` + **0-token golden SDF verifier (`verify_*_sdf.mjs`)** + `proteus_sim_test` / `proteus_truth_table` (`yellowContention === 0`) + `proteus_read_logs(openSimLog=true)`.
 
-## 4. Proteus 8.17 Field-Proven Gotchas & Verification Gates (v2.5 — Hard Rules)
+## 5. Proteus 8.17 Field-Proven Gotchas & Verification Gates (v2.6 — Hard Rules)
+- **Precision Zoom Guard (`>= 9.0 px/grid` for dense `1g` pins)**: Starting wires on interior `1g`-spaced pins (`U21.B1..7`, `U24.B1..7`, `U27.A1..7`) at `6.0 px/grid` silently drops clicks; always zoom to `>= 9.0 px/grid` (`zoom_in(2)`).
+- **Mid-wire-start no-op in `Selection Mode`**: Clicking mid-wire selects the wire instead of starting a new branch; always start from an IC pin first (e.g. `U26.D0 -> ALU_C4` junction).
+- **`2D Graphics Box` box-#0 drop**: Fixed in v2.6 (`150ms` settle after `ListItem` + `verifyPixels` + 1× retry re-activating `Item 4129` without clicking `ListItem`).
+- **`zoom_fit` silent no-op after `save_project`**: Fixed in v2.6 (`verifyFit: true` checks blue sheet border + retries `Zoom Entire Sheet`).
 1. **`Terminals Mode -> DEFAULT` 2-Click State 0**: Left-facing `DEFAULT` terminals (`Item 4112`, no `X-Mirror`) start in **2-click State 0 (unarmed)** — use `[click(interiorPickup), click(target)]` (58/58 clean). Right-facing terminals use `mirror_x` + interior `pickupPoint`. v2.5 `previewClickPoint` uses **`>= 24px` safe interior offset** (fixed the old `+5px == SM_CXDOUBLECLK` double-click coalesce bug at 125% DPI) and avoids canvas edges (Auto-Pan).
 2. **`pat_label` Circle Center, Rename & Two-Layer Click-Poison Guard**:
    - Click circle center at **`x_place - 6`** (left-facing) / **`x_place + 6`** (right-facing); unlabeled `DEFAULT` terminals do **NOT** clear `isolatedPins` in SDF (v2.5 `proteus_audit_circuit` now catches them in `orphanGtNets`).
