@@ -21,7 +21,7 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
 ## 2. Zero-Stutter Flow, Quota Discipline & Quick Schema Table
 1. **ZERO-STUTTER & QUOTA HYGIENE RULES (Always Follow)**:
    - **Keep `proteus-mcp` lazy** — use the Quick Schema Table below directly instead of reading `.json` schema files (saves ~20k tokens per session).
-   - **Prefer `proteus_run_plan` (up to 120 steps via local JSON file + `scripts/run-plan.mjs`) or `proteus_pipeline` (up to 60 steps, 33 tools)** + **`proteus_place_ic_block`** instead of turn-by-turn individual MCP calls.
+   - **Prefer `proteus_run_plan` (up to 120 steps via local JSON file + `scripts/run-plan.mjs`) or `proteus_pipeline` (up to 60 steps, 35 tools)** + **`proteus_place_ic_block`** instead of turn-by-turn individual MCP calls.
    - **Default `compact: true` (`<= 1.5KB`, zero file spill)** on `audit_circuit`, `sim_test`, `truth_table`, `scan_canvas`, `pipeline`, `run_plan`, and `inspect(filter, maxItems)`. Pass `verbose: true` only when debugging a failure.
    - **Module-boundary `/compact` reminder**: suggest `/compact` to the user after finishing each circuit module (e.g., after ALU, before Control Unit).
    - **Single-batch Visual QA**: bundle all module screenshots into **ONE** `send_message` / `invoke_subagent(research, Model="flash")` call returning text-only findings.
@@ -56,7 +56,7 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
 
 2. **Observe in RAM (~50ms, 0 PNGs)**:
    - Call `proteus_scan_canvas(icBoxes=true, pinTips=true, logicDots=true, logicControls?, probePoints?)` — returns deduplicated IC boxes, **exact red IC pin tips (`pins.left/right/top/bottom`, including bubble pins `inverted: true`)**, **floating-point `gridPitchPx`** (zero cumulative row drift), dark-blue `LOGICSTATE=0` + red `LOGICSTATE=1`/`LOGICPROBE` detection, live logic dots (Red=`HIGH`, Blue=`LOW`, Gray=`Hi-Z`, Yellow=`CONTENTION`), named `probeValues`, and a reusable 5-minute `snapshotId`.
-3. **v2.7 High-Speed Macros, Pixel Verification & Tools (48 tools)**:
+3. **v2.7 High-Speed Macros, Pixel Verification & Tools (51 tools)**:
    - **Strict In-RAM Wire Verification (`isWirePixelVerified`)**: `proteus_connect_bus` now requires **`greenDelta > 0`** (never `|| changed`, which masked missed wires when highlights cleared). `proteus_view(action="fit")` retries via **`command: 331` (`View/Zoom To View Entire Sheet`)** with Overview `ClipCursor` release fallback.
    - **Auto-Calibrated Cross-Sheet Sim (`proteus_calibrate_tb` + v2.7 `proteus_sim_test`)**: supports up to **64 probes** (no manual 32-probe splitting), `expectBus: { BUS: "HIZ" }` sampling `dotX/dotY` (or `x - 21`), **2-click full pulse default** on `LOGICTOGGLE` (`toggleClicks: 1` opt-in for single flip), and `calibrateTestbench` consensus `(dx, dy)` recovery.
    - **Native 300-DPI Export (`proteus_export_graphics`)**: drives Win32 `Export Bitmap` / `SVG` / `PDF` dialogs and auto-converts BMP→lossless PNG when `outputPath` ends with `.png`.
@@ -64,7 +64,7 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
    - **Proteus 8.17 Open-Space Wire Rule**: wires ending in open empty space (`from -> empty -> {ESC}`) cancel to 0 px — always draw **pin-to-pin / terminal-to-pin / pin-to-existing-wire**. Also reset residual `270°` orientation (`Item 276`) before `place_terminals` after manual edits.
    - **UIA Serialization & Resilience**: `desktop()` serializes calls via an in-process queue; `desktop.ps1` retries transient `HwndProxyElementProvider` / `COMException` errors, parks cursor away before `PrintWindow` so `X-Cursor` never hides IC edges, retries `Cursor clipped or moved` once, and fixes `74LS138` bubble-pin box detection & `gridPitchPx` calculation.
    - **`proteus_pipeline` (1..60 steps) & `proteus_run_plan` (1..120 steps)**: clears `pipelineSelectionMode` reliably via `curPid` / `labelTerminals`, supports per-step `continueOnError: true`, auto-refreshes expired `snapshotId`, and supports `export_graphics` + `calibrate_tb`.
-   - **`proteus_place_ic_block`**: catalog-backed (24 parts in `data/ic-pinouts.json` v2.6 — exact `74LS138` `boxH=9` offsets `6,7,8` and `74LS283` `boxH=12` `C0/C4=11`) with automatic anti-overlap guard, **0-bend `POWER`/`GROUND` orientation** (`choosePowerGroundOrientation`), live `pinTips` matching, and model quirk reporting.
+   - **`proteus_place_ic_block`**: catalog-backed (24 parts in `data/ic-pinouts.json` v2.7 — exact `74LS138` `boxH=9` offsets `6,7,8`, `74LS283` `boxH=12` `C0/C4=11`, `74LS32` `+1g` pin-tip offset) with automatic anti-overlap guard, **0-bend `POWER`/`GROUND` orientation** (`choosePowerGroundOrientation`), live `pinTips` matching, and model quirk reporting.
    - **`proteus_rename_terminal`**: reliable `Selection Mode` double-click + `Ctrl+A` + `Backspace` + Unicode text + `Enter` rename (bypasses `pat_label` no-op and ComboBox `set_value` bugs).
    - **`proteus_pat_label`**: high-speed Property Assignment Tool (`A` key) macro (`NET=BUS#`, `count`, `increment`, `Assign`/`Hide`/`Show`, `On Click`/`Local Tagged`) — labels 8–40 sequential bus pins/terminals in **1 dialog + 1 batch click (~9× faster)**. Includes **two-layer `patTouchedPids` click-poison guard** (`ESC`×2 + `Selection Mode` in `finally`, plus sandbox-only auto save/close/reopen/retry if `LOGICSTATE` clicks freeze).
    - **`proteus_status` & `proteus_view`**: instant orientation and clean zoom/pan (`fit`, `zoom_in`, `zoom_out`, `center_at`). **NEVER single-click the top-left Overview box** (traps `ClipCursor`).
@@ -134,7 +134,7 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
 7. **Golden 0-Token SDF Verifier (`verify_*_sdf.mjs`)**: For every multi-IC build, write a Node verifier checking: (a) **every** IC pin exact net (accepting `VCC/VDD`/`VCC`/`POWER`), (b) **`orphanGt === 0`** (single-pin `DEFAULT` nets), and (c) **exact `LOGICPROBE` & `LOGICSTATE/TOGGLE` counts on every Test Bench net** (catches accidentally renamed probe terminals even when IC pins pass!).
 8. **`74LS195` Pin 3 Quirk (Proteus vs Physical Silicon)**: Proteus 8.17 models `74LS195` pin 3 as **active-HIGH `K`** (no bubble: `J=0,K=0` Hold; `J=1,K=1` Toggle; `J=0,K=1` Reset; `J=1,K=0` Set). Document clearly when handing off to `breadboard-guide` so physical TI `SN74LS195` builds do NOT add unnecessary `K` inverters.
 
-## 5. Firmware & Skill Handoff
+## 6. Firmware & Skill Handoff
 - `proteus_set_firmware` accepts **either** `firmwareFile` (`.hex`/`.elf`/`.cof`/`.bin`/`.omf` inside `allowedRoots`) **or** `buildId` (`keil-mcp` receipt). Verify readback path and `clockHz`.
 - Chain cleanly: Theory -> `circuit-analysis-helper` -> Schematic/Sim -> `proteus-automation` -> Physical MB-102 wiring -> `breadboard-guide`.
 

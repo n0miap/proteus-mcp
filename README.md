@@ -1,6 +1,14 @@
 # proteus-mcp
 
-Windows stdio MCP server & Antigravity skill for **Proteus 8 Professional** automation (verified on **Proteus 8.17 English, 1920×1080 @ 125% DPI, Node.js v26**), with optional `keil-mcp` support if Keil C51 is installed later.
+[![Version](https://img.shields.io/badge/version-v2.7.0-blue)](https://github.com/n0miap/proteus-mcp/releases/tag/v2.7.0)
+[![Tools](https://img.shields.io/badge/proteus--mcp-51%20tools-success)](#tools-overview)
+[![Tests](https://img.shields.io/badge/tests-89%2F89%20PASS-brightgreen)](https://github.com/n0miap/proteus-mcp/actions)
+[![Platform](https://img.shields.io/badge/Proteus-8.17%20English%20%7C%20125%25%20DPI-orange)](#safety--limitations)
+[![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
+Windows stdio MCP server & Antigravity skill for **Proteus 8 Professional** automation (verified on **Proteus 8.17 English, 1920×1080 @ 125% DPI, Node.js v26**), with optional `keil-mcp` support.
+
+**[English](#english) · [Tiếng Việt](#tiếng-việt) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/n0miap/proteus-mcp/releases)**
 
 > Forked & customized from [`jackmaikr4-sketch/keil-proteus-automation-skill-mcp`](https://github.com/jackmaikr4-sketch/keil-proteus-automation-skill-mcp) (MIT License).
 
@@ -26,7 +34,7 @@ Built, routed, audited, and live-verified in **Proteus 8.17** using `proteus-mcp
 | Simulation Log Errors / Warnings (`QTool` OCR) | **0 / 0** |
 | Unit & Regression Tests (`npm.cmd test`) | **89 / 89 PASS** |
 
-### Automation Velocity Benchmark (Sheet 1 → Sheet 2 → Sheet 3)
+### Automation Velocity Benchmark / Benchmark tốc độ tự động hóa (Sheet 1 → Sheet 2 → Sheet 3)
 
 | Sheet / Module | Active AI Time | Turns | Uncached Input | Cache Read (Hit %) | Output Tokens |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -34,7 +42,9 @@ Built, routed, audited, and live-verified in **Proteus 8.17** using `proteus-mcp
 | Sheet 2 — 8-bit ALU (3 branches + flags) | `253.1m` | `917` | `8.16M` | `236.96M` (`96.7%`) | `1.04M` |
 | **Sheet 3 — Registers & W-BUS Spine** | **`63.1m`** | **`269`** | **`2.43M`** | **`49.66M` (`95.3%`)** | **`297k`** |
 
-> **~4.0× faster active time & ~3.4× fewer turns vs Sheet 2 ALU** (**~7.1× faster vs Sheet 1**), with **v2.7** eliminating the remaining Sheet 3 rework bottlenecks (`connect_bus` strict green pixel check, `pipelineSelectionMode` invalidation, 64-probe `sim_test`, auto-calibration, and reference layout patterns).
+> **~4.0× faster active time & ~3.4× fewer turns vs Sheet 2 ALU** (**~7.1× faster vs Sheet 1**), with **v2.7** eliminating the remaining Sheet 3 rework bottlenecks.
+>
+> *Nhanh hơn **~4.0×** và ít lượt hơn **~3.4×** so với Sheet 2 ALU (**~7.1×** so với Sheet 1), nhờ các nâng cấp **v2.7**.*
 
 ### Sheet 1 — RAM, Shared Bus & Test Bench (300-DPI Export Bitmap)
 
@@ -42,11 +52,13 @@ Built, routed, audited, and live-verified in **Proteus 8.17** using `proteus-mcp
 
 ### Sheet 2 — Polished 8-bit ALU (300-DPI Export Bitmap)
 
-Short `DEFAULT` terminals for `EN_ADD`, `EN_LOGIC`, and `EN_SHIFT` at `U15` (`74LS138`) and `U21`/`U24`/`U39` (`74LS245`), paired with 3 dedicated mode `LOGICPROBE`s beneath `FLAG_Z` in the Zone A Test Bench.
+Short `DEFAULT` terminals for `EN_ADD`, `EN_LOGIC`, and `EN_SHIFT` at `U15` (`74LS138`) and `U21`/`U24`/`U39` (`74LS245`), paired with 3 dedicated mode `LOGICPROBE`s beneath `FLAG_Z`.
+
+*Dùng `DEFAULT` terminal ngắn cho `EN_ADD`, `EN_LOGIC`, `EN_SHIFT` tại `U15` (`74LS138`) và `U21`/`U24`/`U39` (`74LS245`), đi kèm 3 `LOGICPROBE` báo chế độ ngay dưới `FLAG_Z`.*
 
 ![SAP-1 Sheet 2 Polished ALU (300-DPI)](docs/showcase/02_sap1_alu_sheet2.png)
 
-### Live Simulation Verification (300-DPI Paused Captures — Zone A Test Bench)
+### Live Simulation Verification / Kiểm chứng mô phỏng thực tế (ALU — Zone A Test Bench)
 
 **ADD: `0x55 + 0x33 = 0x88` (`EN_ADD = 0`, `EN_LOGIC = 1`, `EN_SHIFT = 1`, `0` contention)**
 
@@ -58,11 +70,13 @@ Short `DEFAULT` terminals for `EN_ADD`, `EN_LOGIC`, and `EN_SHIFT` at `U15` (`74
 
 ### Sheet 3 — Registers & Compact `1g` Bottom-Anchored W-BUS Spine (300-DPI Export Bitmap)
 
-11 hardware ICs (`8× 74LS173` for Reg A, Reg B, IR, Output; `2× 74LS245` for Reg A bus driver & IR 4-bit masked bus driver; `1× 74LS32` dedicated `CLK`/`CLR` glue), zero-crossing `> <` chevron fan-in, horizontal `GROUND`/`POWER` ties, and a compact `1g`-spaced vertical `W-BUS` spine with bottom-left `BUS0..7` header beside `U47`.
+11 hardware ICs (`8× 74LS173`, `2× 74LS245`, `1× 74LS32` glue), zero-crossing `> <` chevron fan-in, horizontal `GROUND`/`POWER` ties, and compact `1g` W-BUS spine with bottom-left `BUS0..7` header beside `U47`.
+
+*11 IC phần cứng (`8× 74LS173`, `2× 74LS245`, `1× 74LS32`), đấu dây chevron `> <` không cắt chéo, `GROUND`/`POWER` nằm ngang và trục `W-BUS` nén `1g` neo dưới cạnh `U47`.*
 
 ![SAP-1 Sheet 3 Registers & W-BUS Spine (300-DPI)](docs/showcase/05_sap1_regs_wbus_sheet3.png)
 
-### Sheet 3 Live Cross-Sheet Verification (Zone A Test Bench — `0` Contention)
+### Sheet 3 Live Cross-Sheet Verification / Kiểm chứng liên sheet thực tế (`0` Contention)
 
 **Cross-Sheet Load & Fan-Out: Sheet 2 ALU `0xA5` → `REG_A` → `W-BUS` → `REG_B`, `IR`, `OUT` (`= 0xA5`, `~AO=0`, `0` contention)**
 
@@ -74,32 +88,23 @@ Short `DEFAULT` terminals for `EN_ADD`, `EN_LOGIC`, and `EN_SHIFT` at `U15` (`74
 
 ---
 
-## Tiếng Việt — Tóm tắt nhanh (v2.7)
+# English
 
-- **Tập trung Proteus 8.17 tiếng Anh**: Đã đo kiểm thực tế menu (`&Tool/Netlist Compiler`, `&Debug/Run|Pause|Stop VSM Debugging`, `&File/&Save Project`, `Export Bitmap`), vùng canvas `LX_APPLN_OwnDC`, `PrintWindow` (`captureMode: "window"` mặc định), và khoảng cách label-input ở scaling **125% DPI**.
-- **Mới ở v2.7 (2 Tool mới, Thư viện Reference Pattern, 64-Probe Hi-Z Sim & 7 Bugfix Sheet 3)**:
-  - **2 MCP tool mới (`46 → 48` tools)**:
-    - **`proteus_export_graphics`**: xuất tự động **`Export Bitmap` (100–600 DPI, mặc định 300 DPI) / `SVG` / `PDF`** qua Win32 `#32770` và tự chuyển đổi `BMP → PNG` lossless khi đường dẫn kết thúc bằng `.png`.
-    - **`proteus_calibrate_tb`**: tự dò `(dx, dy)` theo thuật toán đồng thuận + trung vị (`computeCalibrationOffset`) giữa `testbench_map.json` và các ô `LOGICSTATE`/`LOGICTOGGLE` thực tế trên canvas (đã dogfood khớp **`26/26` controls, `maxResidualPx = 0`**).
-  - **Nâng cấp `proteus_sim_test` / `truth_table`**: mở rộng giới hạn **`32 → 64` probes**, hỗ trợ **`expectBus: { BUS: "HIZ" }`** tự lấy mẫu wire-dot (`dotX/dotY` hoặc `x - 21`), và **`pulse` trên `LOGICTOGGLE` mặc định 2 click (`0→1→0`)** (`toggleClicks: 1` nếu muốn lật 1 nhịp).
-  - **Thư viện Hybrid Reference Layout Patterns (`skill/references/layout-patterns.md` + `patterns/*.png`)**: lưu 5 mẫu chuẩn của bạn (ngang `GROUND` `rotate_cw`, ngang `POWER` `rotate_ccw`, chevron `> <` 0 cắt chéo, **`W-BUS` nén `1g` neo dưới**, cột điều khiển thẳng hàng) kèm helper thuần JS trong `src/layout.ts` (`planHorizontalPowerGnd`, `planChevronFanIn`, `planCompactBusSpine`, `calibrateViewportCenterY`).
-  - **7 bugfix cốt lõi từ Sheet 3**: `connect_bus` bắt buộc `greenDelta > 0` (`isWirePixelVerified`, bỏ `|| changed`), xóa cache `pipelineSelectionMode` bằng `curPid` + trong `labelTerminals`/`proteusView`, `proteus_view(fit)` retry qua **`command: 331`** (`View/Zoom To View Entire Sheet`) + thoát bẫy `ClipCursor` Overview, sửa `buildTestbench` `outProbePinOff = 3*pitch`, và cập nhật `data/ic-pinouts.json` v2.7 (`74LS32` lệch `+1g`, `LOGICPROBE` chân tại điểm click).
-- **Kế thừa từ v2.6 / v2.5**: `verifyPixels: true` trong RAM, `choosePowerGroundOrientation`, `planInsideOutBusRoutes`, `detectCollinearWireOverlaps`, `computeStaggeredColumnLayout`, `customKeys` tùy chọn, `orphanGtNets`, `QTool` OCR (`closeAfter: true`), khung `2D GRAPHIC` rỗng, bảo vệ 2 lớp `patTouchedPids`, `proteus_pipeline` (1–60 bước) và `proteus_run_plan` (1–120 bước).
-- **Bảo vệ project**: Không xóa `.pdsprj`/`.bak.*`, luôn backup `.bak.*` trước khi lưu đè, mặc định chỉ truy cập `allowedRoots` trong `config.json`.
-- **Keil tùy chọn**: Mã nguồn `keil-mcp` vẫn được giữ nguyên trong `src/keil.ts` — chỉ cần bỏ `disabled: true` trong `mcp-config.example.json` nếu sau này cài Keil.
+## Overview
 
----
+`proteus-mcp` is a production-hardened Windows stdio MCP server (**51 `proteus_*` tools + 7 optional `keil_*` tools = 58 total**) engineered specifically for **Proteus 8.17 English @ 125% DPI**. It combines an in-memory Live Canvas Observer (~50ms, zero screenshot spam), pixel-verified orthogonal routing macros, SDF netlist auditing, offline Windows OCR for Qt `QTool` log/memory windows, automated 300-DPI schematic exports, and strict two-tier project sandboxing (`ai_exp/` and `ai_sandbox/`).
 
-## What's New in v2.7 (English Summary)
+See the full release history in **[CHANGELOG.md](CHANGELOG.md)** and **[GitHub Releases](https://github.com/n0miap/proteus-mcp/releases)**.
 
-- **2 New MCP Tools (`46 → 48` tools)**:
-  - **`proteus_export_graphics`**: Drives Proteus 8.17's native Win32 `Export Bitmap` (100–600 DPI, default **300 DPI**), `SVG`, and `PDF` dialogs, automatically converting `BMP → PNG` losslessly when `outputPath` ends with `.png`.
-  - **`proteus_calibrate_tb`**: Auto-calibrates any `testbench_map.json` against live detected `LOGICSTATE`/`LOGICTOGGLE` boxes via consensus + median voting (`computeCalibrationOffset` — live-verified **`26/26` matched, `maxResidualPx: 0`**).
+## What's New in v2.7.0
+
+- **2 New MCP Tools (`49 → 51` `proteus_*` tools)**:
+  - **`proteus_export_graphics`**: Drives Proteus 8.17's native Win32 `Export Bitmap` (100–600 DPI, default **300 DPI**), `SVG`, and `PDF` dialogs, automatically converting `BMP → PNG` losslessly when `outputPath` ends with `.png` (secured with `resolveSafeOutputFile` and Base64 UTF-8 JSON marshaling).
+  - **`proteus_calibrate_tb`**: Auto-calibrates `testbench_map.json` against live detected `LOGICSTATE`/`LOGICTOGGLE` boxes via 1-to-1 consensus + median voting (`computeCalibrationOffset` — live-verified **`26/26` matched, `maxResidualPx: 0`**).
 - **Smart 64-Probe Hi-Z Simulation (`proteus_sim_test` / `proteus_truth_table`)**: Raises probe cap **`32 → 64`**, adds native **`expectBus: { BUS: "HIZ" }`** wire-dot sampling (`dotX/dotY` or `x - 21`), and defaults `LOGICTOGGLE` `pulse` to **2 clicks (`0→1→0`)** (`toggleClicks: 1` opt-in).
 - **Hybrid Reference Layout Library (`skill/references/layout-patterns.md` + `patterns/*.png`)**: Ships 3 crisp cropped golden reference PNGs alongside pure JS helpers in `src/layout.ts` (`planHorizontalPowerGnd`, `planChevronFanIn`, `planCompactBusSpine`, `calibrateViewportCenterY`).
-- **7 Field-Proven Sheet 3 Fixes**: Strict `greenDelta > 0` in `connect_bus` (`isWirePixelVerified`, dropping `|| changed`), reliable `pipelineSelectionMode` invalidation (`curPid`, `labelTerminals`, `proteusView`), `proteus_view(fit)` retry via `command: 331` (`View/Zoom To View Entire Sheet`) + Overview `ClipCursor` escape fallback, `buildTestbench` `outProbePinOff = 3 * pitch`, and `data/ic-pinouts.json` v2.7 (`74LS32` `+1g` pin-tip offset, `LOGICPROBE` left pin AT click point).
-
----
+- **7 Field-Proven Sheet 3 Fixes**: Strict `greenDelta > 0` in `connect_bus` (`isWirePixelVerified`, dropping `|| changed`), reliable `pipelineSelectionMode` invalidation (`curPid`, `labelTerminals`, `proteusView`) + `restoreSelectionMode` on retries, `proteus_view(fit)` retry via `command: 331` (`View/Zoom To View Entire Sheet`) + Overview `ClipCursor` escape fallback with `expectedX/Y/Width/Height`, `buildTestbench` `outProbePinOff = 3 * pitch`, and `data/ic-pinouts.json` v2.7 (`74LS32` `+1g` pin-tip offset, `LOGICPROBE` left pin tip AT click point).
+- **Metadata & Docs Sync**: Synced `package.json`, `package-lock.json`, and `src/server.ts` to **`2.7.0`**, added full bilingual `CHANGELOG.md`, and corrected exact tool count documentation to **51** `proteus_*` tools.
 
 ## Quick Setup (Windows)
 
@@ -113,11 +118,11 @@ node scripts/configure.mjs
 npm.cmd test
 ```
 
-Check `config.json` (gitignored) to verify `proteusExe`, `allowedRoots` (defaults to `C:/Projects` if it exists, otherwise `./examples`), and timeouts (`desktopTimeoutMs: 40000`).
+Inspect `config.json` (gitignored) to verify `proteusExe`, `allowedRoots` (defaults to `C:/Projects` if present, otherwise `./examples`), and timeouts (`desktopTimeoutMs: 40000`).
 
 ### Optional `customKeys` Pro Keymap (`config.json`)
 
-Default Proteus 8.17 keybindings work out of the box with no configuration. If you bind custom shortcuts in Proteus (`System -> Set Keyboard Mapping`), add an optional `customKeys` map to `config.json` so `proteus-mcp` uses them automatically (falling back to toolbar/menu clicks when unset):
+Default Proteus 8.17 keybindings work out of the box. If you bind custom shortcuts in Proteus (`System -> Set Keyboard Mapping`), add an optional `customKeys` object to `config.json` so `proteus-mcp` uses them automatically (falling back to toolbar/menu clicks when unset):
 
 ```json
 {
@@ -137,7 +142,7 @@ Default Proteus 8.17 keybindings work out of the box with no configuration. If y
 | `Ctrl+Shift+B` / `G` / `N` | *(manual convenience)* | `Export Bitmap` / `Export SVG` / `Netlist Compiler` |
 | `PgUp` / `PgDn` | *(built-in `page_up` / `page_down`)* | Switch schematic sheets (`Root sheet 1 ↔ 2`) |
 
-### Antigravity MCP Config
+### Antigravity MCP & Skill Config
 
 Copy `mcp-config.example.json` into `~/.gemini/config/mcp_config.json`:
 
@@ -152,37 +157,138 @@ Copy `mcp-config.example.json` into `~/.gemini/config/mcp_config.json`:
 }
 ```
 
-Copy `skill/SKILL.md` and `skill/references/proteus-ic-pinouts.md` into `~/.gemini/config/skills/proteus-automation/` and reload Antigravity.
+Copy `skill/SKILL.md` and `skill/references/` into `~/.gemini/config/skills/proteus-automation/` and reload Antigravity.
 
 *(To enable optional `keil-mcp` after installing Keil C51, add a second entry with args `["...\\dist\\src\\server.js", "keil"]`.)*
 
----
-
 ## Tools Overview
 
-### `proteus-mcp` (48 tools — v2.7)
+### `proteus-mcp` (51 tools — v2.7.0)
 
-| Category | Tools |
-| --- | --- |
-| Project & Safety | `proteus_installation_check`, `proteus_open_project`, `proteus_clone_project`, `proteus_promote_clone`, `proteus_save_project`, `proteus_status`, `proteus_setup_sheet` |
-| Capture, Export & UI Control | `proteus_scan_canvas` (`compact`, `sheetBorder`, 64 probes), `proteus_view` (`command: 331` + `ClipCursor` fallback), `proteus_inspect` (`filter`, `maxItems`), `proteus_screenshot`, `proteus_export_graphics` (**NEW**, 300-DPI BMP→PNG/SVG/PDF), `proteus_click`, `proteus_batch_actions`, `proteus_keys` (`page_up`/`page_down`, `customKeys`), `proteus_type`, `proteus_control`, `proteus_menu` |
-| High-Speed Macros & Pipeline | `proteus_pipeline` (1–60 steps, `continueOnError`, auto-refresh `snapshotId`), `proteus_run_plan` (1–120 steps JSON + `scripts/run-plan.mjs`), `proteus_place_ic_block` (24-part catalog + 0-bend `POWER`/`GROUND`), `proteus_rename_terminal`, `proteus_delete_items`, `proteus_place_terminals` (`verifyPixels`), `proteus_place_components`, `proteus_label_wires`, `proteus_pat_label` (PAT poison guard), `proteus_wire_bus_pins`, `proteus_connect_bus` (strict `greenDelta > 0`, `inside_out`, `rejectOverlap`), `proteus_block_move`, `proteus_draw_box` (`2D GRAPHIC`, `verifyPixels`), `proteus_build_testbench`, `proteus_replace_scattered_inputs` |
-| Schematic & Wiring | `proteus_pick_devices`, `proteus_layout_rows`, `proteus_wire_verified`, `proteus_export_netlist`, `proteus_verify_connections` |
-| Component & Optimization | `proteus_open_component`, `proteus_read_component`, `proteus_set_component_properties`, `proteus_edit_properties_batch`, `proteus_set_properties_at`, `proteus_audit_circuit` (`orphanGtNets`, `verifySpec`, `compact`), `proteus_parameter_sweep` |
-| Firmware & Simulation | `proteus_set_firmware` (`firmwareFile` or `buildId`), `proteus_simulation`, `proteus_calibrate_tb` (**NEW**, auto `(dx, dy)`), `proteus_sim_test` (64 probes, `"HIZ"`, 2-click `pulse`, `compact`), `proteus_truth_table` (`compact`), `proteus_read_logs` (`QTool` OCR + `closeAfter`) |
+| Category | Count | Tools |
+| --- | :---: | --- |
+| Project & Safety | 7 | `proteus_installation_check`, `proteus_open_project`, `proteus_clone_project`, `proteus_promote_clone`, `proteus_save_project`, `proteus_status`, `proteus_setup_sheet` |
+| Capture, Export & UI Control | 11 | `proteus_scan_canvas`, `proteus_view`, `proteus_inspect`, `proteus_screenshot`, `proteus_export_graphics` *(v2.7)*, `proteus_click`, `proteus_batch_actions`, `proteus_keys`, `proteus_type`, `proteus_control`, `proteus_menu` |
+| High-Speed Macros & Pipeline | 15 | `proteus_pipeline` (1–60 steps), `proteus_run_plan` (1–120 steps), `proteus_place_ic_block` (24-part catalog), `proteus_rename_terminal`, `proteus_delete_items`, `proteus_place_terminals`, `proteus_place_components`, `proteus_label_wires`, `proteus_pat_label`, `proteus_wire_bus_pins`, `proteus_connect_bus` (strict `greenDelta > 0`), `proteus_block_move`, `proteus_draw_box` (`2D GRAPHIC`), `proteus_build_testbench`, `proteus_replace_scattered_inputs` |
+| Schematic & Wiring | 5 | `proteus_pick_devices`, `proteus_layout_rows`, `proteus_wire_verified`, `proteus_export_netlist`, `proteus_verify_connections` |
+| Component & Optimization | 7 | `proteus_open_component`, `proteus_read_component`, `proteus_set_component_properties`, `proteus_edit_properties_batch`, `proteus_set_properties_at`, `proteus_audit_circuit` (`orphanGtNets`, `verifySpec`), `proteus_parameter_sweep` |
+| Firmware & Simulation | 6 | `proteus_set_firmware`, `proteus_simulation`, `proteus_calibrate_tb` *(v2.7)*, `proteus_sim_test` (64 probes, `"HIZ"`, 2-click `pulse`), `proteus_truth_table`, `proteus_read_logs` (`QTool` OCR) |
 
 ### `keil-mcp` (7 tools, optional)
 
 `keil_installation_check`, `keil_read_project`, `keil_open_project`, `keil_read_source`, `keil_replace_source`, `keil_build`, `keil_build_result`.
 
----
+## Safety & Limitations
 
-## Limitations
-
+- Never deletes `.pdsprj`, `.dsn`, or `.bak.*` files; creates timestamped backups before saving/promoting and restricts access to `allowedRoots` in `config.json`.
+- `resolveSafeOutputFile` blocks path traversal, symlink escapes, and overwriting protected project files during graphics export or testbench calibration.
 - Requires an active unlocked Windows desktop session (do not move mouse/windows while automation executes).
 - Verified on **Proteus 8.17 English** (`1920×1080 @ 125% DPI`). Older/newer or localized builds may need dialog/menu adjustments.
 - Does not include Proteus/Keil licenses, hardware flashing, breakpoints, or ARES PCB auto-routing.
-- `mirror_y` has no built-in Proteus 8 keybinding; by default `proteus-mcp` clicks the orientation toolbar icon, or uses your `customKeys.mirror_y` shortcut if configured in `System -> Set Keyboard Mapping` and `config.json`.
+- `mirror_y` has no built-in Proteus 8 keybinding; `proteus-mcp` uses the orientation toolbar icon click by default, or `customKeys.mirror_y` when configured.
+
+---
+
+# Tiếng Việt
+
+## Tổng quan
+
+`proteus-mcp` là Windows stdio MCP server (**51 tool `proteus_*` + 7 tool `keil_*` tùy chọn = tổng 58 tool**) được thiết kế và đo kiểm thực tế cho **Proteus 8.17 tiếng Anh @ 125% DPI**. Công cụ kết hợp Live Canvas Observer trong RAM (~50ms, không spam ảnh chụp), các macro đi dây xác minh pixel, kiểm toán netlist SDF, OCR Windows offline cho cửa sổ Qt `QTool`, xuất ảnh 300-DPI tự động và cơ chế bảo vệ sandbox 2 tầng (`ai_exp/` và `ai_sandbox/`).
+
+Xem toàn bộ lịch sử phiên bản tại **[CHANGELOG.md](CHANGELOG.md)** và **[GitHub Releases](https://github.com/n0miap/proteus-mcp/releases)**.
+
+## Có gì mới ở v2.7.0
+
+- **2 Tool MCP mới (`49 → 51` tool `proteus_*`)**:
+  - **`proteus_export_graphics`**: điều khiển trực tiếp hộp thoại Win32 `Export Bitmap` (100–600 DPI, mặc định **300 DPI**), `SVG` và `PDF` của Proteus 8.17, tự chuyển đổi `BMP → PNG` lossless khi `outputPath` kết thúc bằng `.png` (bảo vệ bằng `resolveSafeOutputFile` và truyền tham số Base64 UTF-8 JSON an toàn).
+  - **`proteus_calibrate_tb`**: tự hiệu chuẩn độ lệch `(dx, dy)` của `testbench_map.json` theo thuật toán đồng thuận + trung vị 1-1 đối chiếu với các ô `LOGICSTATE`/`LOGICTOGGLE` thực tế trên canvas (đã dogfood khớp **`26/26` controls, `maxResidualPx = 0`**).
+- **Mô phỏng 64-Probe Hi-Z thông minh (`proteus_sim_test` / `proteus_truth_table`)**: nâng giới hạn **`32 → 64` probe**, hỗ trợ **`expectBus: { BUS: "HIZ" }`** tự lấy mẫu wire-dot (`dotX/dotY` hoặc `x - 21`), và mặc định **`pulse` 2 click (`0→1→0`)** trên `LOGICTOGGLE` (`toggleClicks: 1` nếu muốn lật 1 nhịp).
+- **Thư viện Hybrid Reference Layout Patterns (`skill/references/layout-patterns.md` + `patterns/*.png`)**: kèm 3 ảnh mẫu chuẩn và các helper thuần JS trong `src/layout.ts` (`planHorizontalPowerGnd`, `planChevronFanIn`, `planCompactBusSpine`, `calibrateViewportCenterY`).
+- **7 Bugfix thực chiến từ Sheet 3**: bắt buộc `greenDelta > 0` trong `connect_bus` (`isWirePixelVerified`, bỏ `|| changed`), sửa xóa cache `pipelineSelectionMode` (`curPid`, `labelTerminals`, `proteusView`) + `restoreSelectionMode` khi retry, `proteus_view(fit)` retry qua `command: 331` (`View/Zoom To View Entire Sheet`) + thoát bẫy `ClipCursor` Overview kèm `expectedX/Y/Width/Height`, sửa `buildTestbench` `outProbePinOff = 3 * pitch`, và cập nhật `data/ic-pinouts.json` v2.7 (`74LS32` lệch chân `+1g`, `LOGICPROBE` đầu chân trái nằm đúng tại điểm click).
+- **Đồng bộ metadata & tài liệu**: đồng bộ `package.json`, `package-lock.json`, `src/server.ts` lên **`2.7.0`**, thêm `CHANGELOG.md` song ngữ đầy đủ và sửa số đếm chính xác thành **51** tool `proteus_*`.
+
+## Cài đặt nhanh (Windows)
+
+Yêu cầu: **Windows 10/11 desktop đang mở khóa**, **Node.js 22+**, **Proteus 8 Professional**.
+
+```powershell
+git clone https://github.com/n0miap/proteus-mcp.git
+cd proteus-mcp
+npm.cmd install
+node scripts/configure.mjs
+npm.cmd test
+```
+
+Kiểm tra file `config.json` (đã gitignore) để xác nhận `proteusExe`, `allowedRoots` (mặc định `C:/Projects` nếu có, không thì `./examples`) và timeout (`desktopTimeoutMs: 40000`).
+
+### Phím tắt nâng cao `customKeys` (tùy chọn trong `config.json`)
+
+Phím tắt mặc định của Proteus 8.17 chạy ngay mà không cần cấu hình. Nếu bạn có gán phím tắt riêng trong Proteus (`System -> Set Keyboard Mapping`), thêm mục `customKeys` vào `config.json` để `proteus-mcp` ưu tiên dùng (tự quay về click toolbar/menu nếu chưa gán):
+
+```json
+{
+  "customKeys": {
+    "mirror_y": "^+m",
+    "mode_terminals": "%1",
+    "mode_box": "%5",
+    "mode_text": "%6"
+  }
+}
+```
+
+| Phím tắt khuyến nghị | Tên trong `customKeys` | Tác dụng |
+| :--- | :--- | :--- |
+| `Ctrl+Shift+M` | `mirror_y` | Lật trục Y (Proteus 8 mặc định không có phím tắt) |
+| `Alt+1..6` | `mode_terminals` / `mode_box` / `mode_text` | Chuyển nhanh chế độ thanh công cụ bên trái |
+| `Ctrl+Shift+B` / `G` / `N` | *(tiện ích thủ công)* | `Export Bitmap` / `Export SVG` / `Netlist Compiler` |
+| `PgUp` / `PgDn` | *(có sẵn `page_up` / `page_down`)* | Chuyển sheet schematic (`Root sheet 1 ↔ 2`) |
+
+### Cấu hình MCP & Skill cho Antigravity
+
+Sao chép `mcp-config.example.json` vào `~/.gemini/config/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "proteus-mcp": {
+      "command": "node",
+      "args": ["C:\\Projects\\proteus-mcp\\dist\\src\\server.js", "proteus"]
+    }
+  }
+}
+```
+
+Sao chép `skill/SKILL.md` và thư mục `skill/references/` vào `~/.gemini/config/skills/proteus-automation/` rồi tải lại Antigravity.
+
+*(Để bật `keil-mcp` tùy chọn sau khi cài Keil C51, thêm một entry nữa với args `["...\\dist\\src\\server.js", "keil"]`.)*
+
+## Danh sách Tool (Tools Overview)
+
+### `proteus-mcp` (51 tool — v2.7.0)
+
+| Nhóm chức năng | Số lượng | Các Tool |
+| --- | :---: | --- |
+| Dự án & An toàn | 7 | `proteus_installation_check`, `proteus_open_project`, `proteus_clone_project`, `proteus_promote_clone`, `proteus_save_project`, `proteus_status`, `proteus_setup_sheet` |
+| Quét, Xuất ảnh & Điều khiển UI | 11 | `proteus_scan_canvas`, `proteus_view`, `proteus_inspect`, `proteus_screenshot`, `proteus_export_graphics` *(v2.7)*, `proteus_click`, `proteus_batch_actions`, `proteus_keys`, `proteus_type`, `proteus_control`, `proteus_menu` |
+| Macro tốc độ cao & Pipeline | 15 | `proteus_pipeline` (1–60 bước), `proteus_run_plan` (1–120 bước), `proteus_place_ic_block` (catalog 24 IC), `proteus_rename_terminal`, `proteus_delete_items`, `proteus_place_terminals`, `proteus_place_components`, `proteus_label_wires`, `proteus_pat_label`, `proteus_wire_bus_pins`, `proteus_connect_bus` (strict `greenDelta > 0`), `proteus_block_move`, `proteus_draw_box` (`2D GRAPHIC`), `proteus_build_testbench`, `proteus_replace_scattered_inputs` |
+| Sơ đồ & Đi dây | 5 | `proteus_pick_devices`, `proteus_layout_rows`, `proteus_wire_verified`, `proteus_export_netlist`, `proteus_verify_connections` |
+| Linh kiện & Kiểm toán | 7 | `proteus_open_component`, `proteus_read_component`, `proteus_set_component_properties`, `proteus_edit_properties_batch`, `proteus_set_properties_at`, `proteus_audit_circuit` (`orphanGtNets`, `verifySpec`), `proteus_parameter_sweep` |
+| Firmware & Mô phỏng | 6 | `proteus_set_firmware`, `proteus_simulation`, `proteus_calibrate_tb` *(v2.7)*, `proteus_sim_test` (64 probe, `"HIZ"`, `pulse` 2 click), `proteus_truth_table`, `proteus_read_logs` (`QTool` OCR) |
+
+### `keil-mcp` (7 tool, tùy chọn)
+
+`keil_installation_check`, `keil_read_project`, `keil_open_project`, `keil_read_source`, `keil_replace_source`, `keil_build`, `keil_build_result`.
+
+## An toàn & Giới hạn
+
+- Không bao giờ xóa `.pdsprj`, `.dsn`, `.bak.*`; luôn tạo backup theo timestamp trước khi lưu đè hoặc promote và giới hạn thao tác trong `allowedRoots` của `config.json`.
+- `resolveSafeOutputFile` chặn path traversal, symlink escape và ghi đè nhầm file dự án khi xuất đồ họa hoặc hiệu chuẩn testbench.
+- Cần phiên Windows desktop đang hoạt động và mở khóa (không di chuyển chuột/cửa sổ khi automation đang chạy).
+- Đã kiểm chứng trên **Proteus 8.17 tiếng Anh** (`1920×1080 @ 125% DPI`). Các bản khác ngôn ngữ/phiên bản có thể cần chỉnh lại tên hộp thoại hoặc menu.
+- Không bao gồm license Proteus/Keil, nạp phần cứng thật, đặt breakpoint hoặc auto-route PCB ARES.
+- `mirror_y` không có phím tắt mặc định trong Proteus 8; mặc định tool click icon thanh công cụ, hoặc dùng `customKeys.mirror_y` nếu bạn đã cấu hình.
+
+---
 
 ## Credits & License
 
