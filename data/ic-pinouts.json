@@ -1,5 +1,5 @@
 {
-  "version": "2.6",
+  "version": "2.7",
   "source": "Proteus 8.17 Professional (English, 125% DPI, Windows)",
   "parts": [
     {
@@ -84,7 +84,10 @@
         { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 3 },
         { "pin": 3, "name": "Y", "sdfName": "Y", "side": "right", "offset": 2 }
       ],
-      "quirks": ["Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC."]
+      "quirks": [
+        "Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC.",
+        "Proteus 8.17 measured red pin tips are +1g right of nominal gateClick estimate: A=(x+1,r), B=(x+1,r+2), Y=(x+11,r+1)."
+      ]
     },
     {
       "part": "74LS86",
@@ -484,7 +487,10 @@
       "pins": [
         { "name": "D0", "sdfName": "D0", "side": "left", "offset": 0.4 }
       ],
-      "quirks": ["Sample wire dot ~20px left (x-20, y-6) to detect true GRAY (Hi-Z) vs blue/red."]
+      "quirks": [
+        "Left pin tip is AT the placement click coordinate (gx, gy) — NOT gx-1.",
+        "Sample wire dot ~20-21px left (dotX = x-21, dotY = y) to detect true GRAY (Hi-Z) vs blue/red."
+      ]
     },
     {
       "part": "DEFAULT",

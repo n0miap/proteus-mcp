@@ -296,7 +296,7 @@ export async function screenshot(
   void pruneOldArtifacts();
   return { ...r, snapshotId, returnImage };
 }
-export type ProbePoint = { name: string; x: number; y: number };
+export type ProbePoint = { name: string; x: number; y: number; dotX?: number; dotY?: number };
 export type ScanCanvasOptions = {
   pid?: number;
   region?: CropRect;

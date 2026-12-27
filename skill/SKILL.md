@@ -3,9 +3,11 @@ name: proteus-automation
 description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mcp for schematic capture, component editing, netlist/BOM audit, parameter sweeps, multi-toolchain HEX/ELF firmware loading, and simulation. Use whenever creating, editing, auditing, optimizing, or simulating circuits in Proteus.
 ---
 
-# Proteus Automation Workflow (v2.6 — Pixel-Verified Macros, Layout Craft Engine, Universal IC Pinouts & Custom Keymap)
+# Proteus Automation Workflow (v2.7 — Golden Reference Patterns, Auto-Calibrate, 300-DPI Export & 64-Probe Hi-Z Sim)
 
-> **IC Pinout & Geometry Catalog**: ALWAYS read [references/proteus-ic-pinouts.md](references/proteus-ic-pinouts.md) before placing or wiring any IC/gate (`74LS00/02/04/08/32/74/86/138/153/157/161/173/195/245/257/283`, `6264`, `NE555`, `LOGICSTATE/TOGGLE/PROBE`, `DEFAULT`, `GROUND`, `POWER`). Contains exact box `W×H`, SDF pin names (`$` vs non-`$`), pin order/gaps, airy pitches, and Proteus 8.17 model quirks (including **`74LS195` pin 3 active-HIGH `K` vs real TI `~K`**).
+> **IC Pinout & Geometry Catalog**: ALWAYS read [references/proteus-ic-pinouts.md](references/proteus-ic-pinouts.md) before placing or wiring any IC/gate (`74LS00/02/04/08/32/74/86/138/153/157/161/173/195/245/257/283`, `6264`, `NE555`, `LOGICSTATE/TOGGLE/PROBE`, `DEFAULT`, `GROUND`, `POWER`). Contains exact box `W×H`, SDF pin names (`$` vs non-`$`), pin order/gaps, airy pitches, and Proteus 8.17 model quirks (including **`74LS195` pin 3 active-HIGH `K`**, **`74LS32` `+1g` pin offset**, and **`LOGICPROBE` pin tip at `(gx, gy)`**).
+>
+> **Golden Reference Layout Patterns (Mandatory Before New Sheets)**: ALWAYS read [references/layout-patterns.md](references/layout-patterns.md) before building any new sheet/module so layouts match the user's standard on the first pass (horizontal `GROUND`/`POWER`, `> <` zero-crossing chevron, compact `1g` bottom-anchored W-BUS spine, aligned left control columns, staggered bit-slices). Cropped visual refs live under `references/patterns/`.
 
 ## 1. Two-Tier Project Safety & Clean `ai_exp/` Workspace Hygiene (Hard)
 1. **Never delete** `.pdsprj`, `.dsn`, or `.bak.*` files.
@@ -44,18 +46,24 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
 | `proteus_connect_bus` | `{ snapshotId, mode: "bus"\|"rail", from?, to?, waypoints?, labels?, order="as_is"\|"inside_out", rejectOverlap=false, gridPitchPx?, verifyPixels=true }` |
 | `proteus_pat_label` | `{ snapshotId, propertyString, count=0, increment=1, action="Assign", applyTo="On Click", points?, series? }` |
 | `proteus_audit_circuit` | `{ pid?, compact=true, verbose=false, focusRefs?, requiredNets?, ignoreIsolated?, verifySpec?: {icPins, gates, requiredProbes, requiredControls} }` |
-| `proteus_sim_test` | `{ pid?, snapshotId?, testbenchMapPath?, steps, ensureRunning=true, stopAfter=false, compact=true }` |
+| `proteus_sim_test` | `{ pid?, snapshotId?, testbenchMapPath?, steps, ensureRunning=true, stopAfter=false, compact=true }` *(v2.7: 1..64 probes, `expectBus: "HIZ"`, 2-click `LOGICTOGGLE` pulse default)* |
 | `proteus_truth_table` | `{ pid?, snapshotId?, testbenchMapPath?, vectors, ensureRunning=true, stopAfter=false, compact=true }` |
+| `proteus_calibrate_tb` | `{ pid?, testbenchMapPath, outputPath?, save=false, maxShiftPx=600, tolerancePx=10, compact=true }` *(auto `(dx, dy)` consensus shift)* |
+| `proteus_export_graphics` | `{ pid?, outputPath, format="bitmap"\|"svg"\|"pdf", dpi=300, colours="display", scope="current_sheet" }` *(auto BMP→PNG when `.png`)* |
 | `proteus_read_logs` | `{ pid?, openSimLog=false (pass true for QTool), titlePattern?, closeAfter=true }` |
 | `proteus_pipeline` | `{ pid?, snapshotId?, compact=true, steps: [{tool, args}] (1..60) }` |
 | `proteus_run_plan` | `{ planPath, pid?, snapshotId?, compact=true, maxSteps=120 }` *(CLI: `node scripts/run-plan.mjs <plan.json>`)* |
 
 2. **Observe in RAM (~50ms, 0 PNGs)**:
    - Call `proteus_scan_canvas(icBoxes=true, pinTips=true, logicDots=true, logicControls?, probePoints?)` — returns deduplicated IC boxes, **exact red IC pin tips (`pins.left/right/top/bottom`, including bubble pins `inverted: true`)**, **floating-point `gridPitchPx`** (zero cumulative row drift), dark-blue `LOGICSTATE=0` + red `LOGICSTATE=1`/`LOGICPROBE` detection, live logic dots (Red=`HIGH`, Blue=`LOW`, Gray=`Hi-Z`, Yellow=`CONTENTION`), named `probeValues`, and a reusable 5-minute `snapshotId`.
-3. **v2.6 High-Speed Macros, Pixel Verification & Tools**:
-   - **In-RAM Pixel-Diff Verification + 1× Auto-Retry**: `proteus_draw_box`, `proteus_place_terminals`, and `proteus_connect_bus` default to `verifyPixels: true` (~80–120ms, 0 PNGs) using `capture_roi`/`diff_roi`; `proteus_view(action="fit")` defaults to `verifyFit: true` verifying Proteus's blue sheet border and retrying via `Zoom Entire Sheet`.
+3. **v2.7 High-Speed Macros, Pixel Verification & Tools (48 tools)**:
+   - **Strict In-RAM Wire Verification (`isWirePixelVerified`)**: `proteus_connect_bus` now requires **`greenDelta > 0`** (never `|| changed`, which masked missed wires when highlights cleared). `proteus_view(action="fit")` retries via **`command: 331` (`View/Zoom To View Entire Sheet`)** with Overview `ClipCursor` release fallback.
+   - **Auto-Calibrated Cross-Sheet Sim (`proteus_calibrate_tb` + v2.7 `proteus_sim_test`)**: supports up to **64 probes** (no manual 32-probe splitting), `expectBus: { BUS: "HIZ" }` sampling `dotX/dotY` (or `x - 21`), **2-click full pulse default** on `LOGICTOGGLE` (`toggleClicks: 1` opt-in for single flip), and `calibrateTestbench` consensus `(dx, dy)` recovery.
+   - **Native 300-DPI Export (`proteus_export_graphics`)**: drives Win32 `Export Bitmap` / `SVG` / `PDF` dialogs and auto-converts BMP→lossless PNG when `outputPath` ends with `.png`.
+   - **Layout Craft Helpers (`src/layout.ts`)**: `planHorizontalPowerGnd`, `planChevronFanIn`, `planCompactBusSpine`, `calibrateViewportCenterY` (`CY=556` at `zoom_in(2)`, `CY=551` at `zoom_in(3)`).
+   - **Proteus 8.17 Open-Space Wire Rule**: wires ending in open empty space (`from -> empty -> {ESC}`) cancel to 0 px — always draw **pin-to-pin / terminal-to-pin / pin-to-existing-wire**. Also reset residual `270°` orientation (`Item 276`) before `place_terminals` after manual edits.
    - **UIA Serialization & Resilience**: `desktop()` serializes calls via an in-process queue; `desktop.ps1` retries transient `HwndProxyElementProvider` / `COMException` errors, parks cursor away before `PrintWindow` so `X-Cursor` never hides IC edges, retries `Cursor clipped or moved` once, and fixes `74LS138` bubble-pin box detection & `gridPitchPx` calculation.
-   - **`proteus_pipeline` (1..60 steps) & `proteus_run_plan` (1..120 steps)**: supports per-step `continueOnError: true`, auto-refreshes expired `snapshotId` via `scanCanvas`, and keeps shared `Selection Mode` caching.
+   - **`proteus_pipeline` (1..60 steps) & `proteus_run_plan` (1..120 steps)**: clears `pipelineSelectionMode` reliably via `curPid` / `labelTerminals`, supports per-step `continueOnError: true`, auto-refreshes expired `snapshotId`, and supports `export_graphics` + `calibrate_tb`.
    - **`proteus_place_ic_block`**: catalog-backed (24 parts in `data/ic-pinouts.json` v2.6 — exact `74LS138` `boxH=9` offsets `6,7,8` and `74LS283` `boxH=12` `C0/C4=11`) with automatic anti-overlap guard, **0-bend `POWER`/`GROUND` orientation** (`choosePowerGroundOrientation`), live `pinTips` matching, and model quirk reporting.
    - **`proteus_rename_terminal`**: reliable `Selection Mode` double-click + `Ctrl+A` + `Backspace` + Unicode text + `Enter` rename (bypasses `pat_label` no-op and ComboBox `set_value` bugs).
    - **`proteus_pat_label`**: high-speed Property Assignment Tool (`A` key) macro (`NET=BUS#`, `count`, `increment`, `Assign`/`Hide`/`Show`, `On Click`/`Local Tagged`) — labels 8–40 sequential bus pins/terminals in **1 dialog + 1 batch click (~9× faster)**. Includes **two-layer `patTouchedPids` click-poison guard** (`ESC`×2 + `Selection Mode` in `finally`, plus sandbox-only auto save/close/reopen/retry if `LOGICSTATE` clicks freeze).

@@ -111,7 +111,10 @@ test('v2.6 computeStaggeredColumnLayout interleaves two columns with space-first
 
 test('v2.6 ic-pinouts.json has verified 74LS138 and 74LS283 heights and offsets', () => {
   const catalog = loadPinouts();
-  assert.equal(catalog.version, '2.6');
+  assert.ok(
+    parseFloat(catalog.version) >= 2.6,
+    `Expected ic-pinouts version >= 2.6, got ${catalog.version}`,
+  );
 
   const p138 = getPinout('74LS138')!;
   assert.equal(p138.boxH, 9);

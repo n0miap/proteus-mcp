@@ -65,6 +65,8 @@ for (const app of ['keil', 'proteus'])
           'proteus_read_component',
           'proteus_set_component_properties',
           'proteus_parameter_sweep',
+          'proteus_export_graphics',
+          'proteus_calibrate_tb',
         ]) {
           assert.ok(
             list.tools.some((t) => t.name === expectedTool),

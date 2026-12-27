@@ -449,3 +449,304 @@ export function computeStaggeredColumnLayout(opts: {
   }
   return out;
 }
+
+// ============================================================
+// v2.7 Pure Layout, Calibration & Verification Helpers
+// ============================================================
+
+/**
+ * Strict wire-draw pixel verification: ONLY green wire pixel growth counts.
+ * Never accept `|| diff.changed`, which masks missed wires when highlights clear.
+ */
+export function isWirePixelVerified(
+  diff: { greenDelta: number; changed?: boolean } | undefined,
+): boolean {
+  return Boolean(diff && diff.greenDelta > 0);
+}
+
+/**
+ * Calibrated Proteus 8.17 A1 sheet viewport center Y (1920x1080 @ 125% DPI).
+ * At zoom_in(2) (9.0 px/grid) CY=556; at zoom_in(3+) (13.5 px/grid) CY=551.
+ */
+export function calibrateViewportCenterY(zoomSteps: number): number {
+  return zoomSteps <= 2 ? 556 : 551;
+}
+
+/**
+ * Returns true when an expected bus specification represents Hi-Z / floating state.
+ */
+export function isHiZBusSpec(val: unknown): boolean {
+  return typeof val === 'string' && /^(hiz|hi-z|z|gray)$/i.test(val.trim());
+}
+
+/**
+ * Plan a 0-bend horizontal POWER or GROUND tie (matching the Sheet 3 Reg A golden layout).
+ * Strict wire draw order: middle pin straight FIRST, then outer extraPinYs branching into the tie bar.
+ */
+export function planHorizontalPowerGnd(opts: {
+  pinX: number;
+  pinY: number;
+  side: 'left' | 'right';
+  terminalType: 'GROUND' | 'POWER';
+  termOffsetGrids?: number;
+  tieBarOffsetGrids?: number;
+  extraPinYs?: number[];
+  pitchPx: number;
+}): {
+  terminal: {
+    x: number;
+    y: number;
+    orientation: PowerGroundOrientation;
+    type: 'GROUND' | 'POWER';
+  };
+  pinTip: XYPoint;
+  tieBarX: number;
+  wires: { from: XYPoint; to: XYPoint; waypoints: XYPoint[] }[];
+} {
+  const dir = opts.side === 'left' ? -1 : 1;
+  const termOffset = opts.termOffsetGrids ?? 7;
+  const tieOffset = opts.tieBarOffsetGrids ?? 3;
+  const pitch = opts.pitchPx;
+  const orientation = choosePowerGroundOrientation(opts.side, opts.terminalType);
+  const termX = Math.round(opts.pinX + dir * termOffset * pitch);
+  const pinTipX = Math.round(termX - dir * pitch); // rotate_cw/ccw extends 1g toward IC
+  const tieBarX = Math.round(opts.pinX + dir * tieOffset * pitch);
+
+  const wires: { from: XYPoint; to: XYPoint; waypoints: XYPoint[] }[] = [
+    // Middle pin straight into horizontal terminal FIRST
+    { from: { x: opts.pinX, y: opts.pinY }, to: { x: pinTipX, y: opts.pinY }, waypoints: [] },
+  ];
+  for (const ey of opts.extraPinYs ?? []) {
+    if (ey === opts.pinY) continue;
+    wires.push({
+      from: { x: opts.pinX, y: ey },
+      to: { x: tieBarX, y: opts.pinY },
+      waypoints: [{ x: tieBarX, y: ey }],
+    });
+  }
+  return {
+    terminal: { x: termX, y: opts.pinY, orientation, type: opts.terminalType },
+    pinTip: { x: pinTipX, y: opts.pinY },
+    tieBarX,
+    wires,
+  };
+}
+
+/**
+ * Plan a symmetric 0-crossing `> <` chevron fan-in (e.g. 2x 74LS173 Q0..3 -> 74LS245 A0..7).
+ * Top half going down uses decreasing bendX; bottom half going up uses increasing bendX.
+ */
+export function planChevronFanIn(opts: {
+  topFrom: XYPoint[];
+  bottomFrom: XYPoint[];
+  to: XYPoint[];
+  innerBendX: number;
+  pitchPx: number;
+}): {
+  index: number;
+  half: 'top' | 'bottom';
+  bendX: number;
+  from: XYPoint;
+  to: XYPoint;
+  waypoints: XYPoint[];
+}[] {
+  const k = opts.topFrom.length;
+  const m = opts.bottomFrom.length;
+  if (opts.to.length < k + m) {
+    throw new Error(`planChevronFanIn expected >= ${k + m} target pins, got ${opts.to.length}`);
+  }
+  const pitch = opts.pitchPx;
+  const routes: {
+    index: number;
+    half: 'top' | 'bottom';
+    bendX: number;
+    from: XYPoint;
+    to: XYPoint;
+    waypoints: XYPoint[];
+  }[] = [];
+
+  // Top half (going down): decreasing bendX (bit 0 farthest right)
+  for (let i = 0; i < k; i++) {
+    const a = opts.topFrom[i];
+    const b = opts.to[i];
+    const bendX = Math.round(opts.innerBendX + (k - 1 - i) * pitch);
+    const waypoints =
+      a.y === b.y
+        ? []
+        : [
+            { x: bendX, y: a.y },
+            { x: bendX, y: b.y },
+          ];
+    routes.push({ index: i, half: 'top', bendX, from: a, to: b, waypoints });
+  }
+  // Bottom half (going up): increasing bendX (MSB farthest right)
+  for (let j = 0; j < m; j++) {
+    const a = opts.bottomFrom[j];
+    const b = opts.to[k + j];
+    const bendX = Math.round(opts.innerBendX + j * pitch);
+    const waypoints =
+      a.y === b.y
+        ? []
+        : [
+            { x: bendX, y: a.y },
+            { x: bendX, y: b.y },
+          ];
+    routes.push({ index: k + j, half: 'bottom', bendX, from: a, to: b, waypoints });
+  }
+  return routes;
+}
+
+/**
+ * Plan a compact 1-grid-spaced vertical bus spine with bottom-left (or top-left) DEFAULT header.
+ * Eliminates wasted trunk above the highest connected IC and avoids crossings on right-side taps.
+ */
+export function planCompactBusSpine(opts: {
+  width: number;
+  spineStartX: number;
+  topY: number;
+  bottomY: number;
+  pitchPx: number;
+  headerAnchor?: 'bottom_left' | 'top_left';
+  headerGapGrids?: number;
+  labelPrefix?: string;
+}): {
+  laneSpacingPx: number;
+  lanes: { bit: number; x: number; topY: number; bottomY: number }[];
+  header: { bit: number; x: number; y: number; label: string; elbowX: number }[];
+} {
+  if (!Number.isInteger(opts.width) || opts.width < 1 || opts.width > 32) {
+    throw new Error(`Invalid bus spine width: ${opts.width}`);
+  }
+  const pitch = opts.pitchPx;
+  const anchor = opts.headerAnchor ?? 'bottom_left';
+  const gap = opts.headerGapGrids ?? 6;
+  const prefix = opts.labelPrefix ?? 'BUS';
+  const minY = Math.min(opts.topY, opts.bottomY);
+  const maxY = Math.max(opts.topY, opts.bottomY);
+
+  const lanes = Array.from({ length: opts.width }, (_, bit) => ({
+    bit,
+    x: Math.round(opts.spineStartX + bit * pitch),
+    topY: Math.round(minY),
+    bottomY: Math.round(maxY),
+  }));
+
+  const headerX = Math.round(opts.spineStartX - gap * pitch);
+  const header = Array.from({ length: opts.width }, (_, k) => {
+    // MSB on top, LSB on bottom for natural reading
+    const bit = opts.width - 1 - k;
+    const y =
+      anchor === 'bottom_left' ? Math.round(maxY - bit * pitch) : Math.round(minY + k * pitch);
+    return {
+      bit,
+      x: headerX,
+      y,
+      label: `${prefix}${bit}`,
+      elbowX: lanes[bit].x,
+    };
+  });
+
+  return { laneSpacingPx: Math.round(pitch), lanes, header };
+}
+
+/**
+ * Compute uniform translation (dx, dy) between expected testbench control coordinates
+ * and live detected logicControls using consensus voting + median of inliers.
+ */
+export function computeCalibrationOffset(
+  expectedControls: Record<string, { x: number; y: number; kind?: string }>,
+  detectedControls: { kind?: string; centerX: number; centerY: number }[],
+  opts?: { maxShiftPx?: number; tolerancePx?: number },
+): {
+  dx: number;
+  dy: number;
+  matched: number;
+  total: number;
+  confidence: number;
+  maxResidualPx: number;
+} {
+  const expected = Object.values(expectedControls);
+  if (!expected.length) throw new Error('expectedControls is empty');
+  const maxShift = opts?.maxShiftPx ?? 600;
+  const tol = opts?.tolerancePx ?? 10;
+  const preferred = detectedControls.filter((d) => d.kind !== 'probe');
+  const pool = preferred.length >= Math.min(2, expected.length) ? preferred : detectedControls;
+  if (!pool.length) {
+    throw new Error('No live logicControls detected on canvas for calibration');
+  }
+
+  let bestInliers: { dx: number; dy: number; err: number }[] = [];
+  const seenBuckets = new Set<string>();
+
+  for (const exp of expected) {
+    for (const det of pool) {
+      const cdx = Math.round(det.centerX - exp.x);
+      const cdy = Math.round(det.centerY - exp.y);
+      if (Math.abs(cdx) > maxShift || Math.abs(cdy) > maxShift) continue;
+      const bucket = `${Math.round(cdx / 4)},${Math.round(cdy / 4)}`;
+      if (seenBuckets.has(bucket)) continue;
+      seenBuckets.add(bucket);
+
+      // Enforce 1-to-1 matching so a single detected control cannot satisfy multiple expected ones
+      const usedDet = new Set<number>();
+      const inliers: { dx: number; dy: number; err: number }[] = [];
+      for (const e2 of expected) {
+        let bestErr = Infinity;
+        let bestIdx = -1;
+        let bd = 0;
+        let by = 0;
+        for (let di = 0; di < pool.length; di++) {
+          if (usedDet.has(di)) continue;
+          const d2 = pool[di];
+          const ex = e2.x + cdx;
+          const ey = e2.y + cdy;
+          const err = Math.hypot(d2.centerX - ex, d2.centerY - ey);
+          if (err < bestErr) {
+            bestErr = err;
+            bestIdx = di;
+            bd = d2.centerX - e2.x;
+            by = d2.centerY - e2.y;
+          }
+        }
+        if (bestIdx !== -1 && bestErr <= tol) {
+          usedDet.add(bestIdx);
+          inliers.push({ dx: bd, dy: by, err: bestErr });
+        }
+      }
+      if (
+        inliers.length > bestInliers.length ||
+        (inliers.length === bestInliers.length &&
+          inliers.reduce((s, r) => s + r.err, 0) < bestInliers.reduce((s, r) => s + r.err, 0))
+      ) {
+        bestInliers = inliers;
+      }
+    }
+  }
+
+  const minRequired = Math.max(1, Math.ceil(expected.length * 0.5));
+  if (bestInliers.length < minRequired) {
+    throw new Error(
+      `Calibration matched only ${bestInliers.length}/${expected.length} controls (need >= ${minRequired})`,
+    );
+  }
+
+  const median = (arr: number[]) => {
+    const s = [...arr].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+  };
+  const dx = Math.round(median(bestInliers.map((r) => r.dx)));
+  const dy = Math.round(median(bestInliers.map((r) => r.dy)));
+  const maxResidualPx = +Math.max(
+    0,
+    ...bestInliers.map((r) => Math.hypot(r.dx - dx, r.dy - dy)),
+  ).toFixed(2);
+  return {
+    dx,
+    dy,
+    matched: bestInliers.length,
+    total: expected.length,
+    confidence: +(bestInliers.length / expected.length).toFixed(3),
+    maxResidualPx,
+  };
+}

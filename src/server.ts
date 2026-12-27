@@ -220,6 +220,8 @@ if (app === 'keil') {
     name: z.string().min(1).max(48),
     x: z.number().int().nonnegative(),
     y: z.number().int().nonnegative(),
+    dotX: z.number().int().nonnegative().optional(),
+    dotY: z.number().int().nonnegative().optional(),
   });
   tool(
     'proteus_clone_project',
@@ -268,7 +270,7 @@ if (app === 'keil') {
       slim: z.boolean().default(true),
       compact: z.boolean().default(true),
       verbose: z.boolean().default(false),
-      probePoints: z.array(probePointSchema).max(32).optional(),
+      probePoints: z.array(probePointSchema).max(64).optional(),
       captureMode: z.enum(['screen', 'window']).default('window'),
       returnImage: z.boolean().default(false),
     },
@@ -682,6 +684,7 @@ if (app === 'keil') {
       .optional(),
     pulse: z.union([z.string().min(1), z.array(z.string().min(1)).min(1).max(16)]).optional(),
     pulseMs: z.number().int().min(20).max(3000).optional(),
+    toggleClicks: z.union([z.literal(1), z.literal(2)]).optional(),
     waitMs: z.number().int().min(0).max(5000).default(150),
     expect: z
       .record(z.string(), z.union([z.literal(0), z.literal(1), z.enum(['HIGH', 'LOW', 'HIZ'])]))
@@ -692,7 +695,7 @@ if (app === 'keil') {
     maxContention: z.number().int().min(0).max(50).default(0),
   });
   const testbenchMapSchema = z.object({
-    version: z.literal('2.2').default('2.2'),
+    version: z.enum(['2.2', '3.0']).default('2.2'),
     projectFile: z.string().optional(),
     controls: z.record(
       z.string(),
@@ -707,12 +710,12 @@ if (app === 'keil') {
         probeY: z.number().int().nonnegative().optional(),
       }),
     ),
-    probes: z.array(probePointSchema).max(32),
+    probes: z.array(probePointSchema).max(64),
     buses: z.record(z.string(), z.array(z.string())).optional(),
   });
   tool(
     'proteus_sim_test',
-    'Zero-screenshot automated live simulation test runner (v2.5): auto-closes QTool click-eaters, enforces PAT click-poison sandbox guard, supports testbenchMap/set/writeBus/pulse/expectBus, and defaults to compact=true (full details on FAIL).',
+    'Zero-screenshot automated live simulation test runner (v2.7): supports up to 64 probes, expectBus "HIZ" wire-dot sampling, 2-click LOGICTOGGLE full pulse default, auto-closes QTool click-eaters, enforces PAT click-poison guard, and defaults to compact=true.',
     {
       pid,
       snapshotId: z.string().uuid().optional(),
@@ -720,7 +723,7 @@ if (app === 'keil') {
       stopAfter: z.boolean().default(false),
       compact: z.boolean().default(true),
       verbose: z.boolean().default(false),
-      probes: z.array(probePointSchema).min(1).max(32).optional(),
+      probes: z.array(probePointSchema).min(1).max(64).optional(),
       testbenchMapPath: file.optional(),
       testbenchMap: testbenchMapSchema.optional(),
       steps: z.array(simStepSchema).min(1).max(32),
@@ -918,7 +921,7 @@ if (app === 'keil') {
       snapshotId: z.string().uuid().optional(),
       testbenchMapPath: file.optional(),
       testbenchMap: testbenchMapSchema.optional(),
-      probes: z.array(probePointSchema).min(1).max(32).optional(),
+      probes: z.array(probePointSchema).min(1).max(64).optional(),
       vectors: z.array(simStepSchema).min(1).max(32),
       ensureRunning: z.boolean().default(true),
       stopAfter: z.boolean().default(false),
@@ -1126,6 +1129,8 @@ if (app === 'keil') {
               'click',
               'restart_project',
               'save_project',
+              'export_graphics',
+              'calibrate_tb',
               'wait',
             ]),
             args: z.record(z.string(), z.any()).optional(),
@@ -1257,6 +1262,37 @@ if (app === 'keil') {
     'Back up and save a clone/sandbox project freely (*_ai_exp_* or *_ai_sandbox_*). Refuses to overwrite original projects unless allowOriginal=true after explicit user confirmation.',
     { pid, file, allowOriginal: z.boolean().default(false) },
     (a) => proteus.saveProject(a.file, a.pid, a.allowOriginal),
+    true,
+  );
+  tool(
+    'proteus_export_graphics',
+    'Export the current schematic sheet via Proteus native Export Graphics (300-DPI bitmap default, auto BMP->PNG conversion when outputPath ends with .png; also supports svg/pdf).',
+    {
+      pid,
+      outputPath: file,
+      format: z.enum(['bitmap', 'svg', 'pdf']).default('bitmap'),
+      dpi: z
+        .union([z.literal(100), z.literal(200), z.literal(300), z.literal(400), z.literal(600)])
+        .default(300),
+      colours: z.enum(['mono', '16', '256', 'display']).default('display'),
+      scope: z.enum(['current_sheet', 'marked_area', 'all_sheets']).default('current_sheet'),
+    },
+    (a) => proteus.exportGraphics(a),
+    true,
+  );
+  tool(
+    'proteus_calibrate_tb',
+    'Auto-calibrate a testbench_map.json against live detected LOGICSTATE/LOGICTOGGLE boxes on the active sheet using consensus (dx, dy) matching. Optionally writes the shifted map JSON.',
+    {
+      pid,
+      testbenchMapPath: file,
+      outputPath: file.optional(),
+      save: z.boolean().default(false),
+      maxShiftPx: z.number().int().min(10).max(1500).default(600),
+      tolerancePx: z.number().int().min(2).max(40).default(10),
+      compact: z.boolean().default(true),
+    },
+    (a) => proteus.calibrateTestbench(a),
     true,
   );
 }

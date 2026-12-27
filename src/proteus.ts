@@ -9,6 +9,7 @@ import {
   hash,
   id,
   delay,
+  run,
   ARTIFACTS,
   getCustomKey,
 } from './common.js';
@@ -57,6 +58,9 @@ import {
   choosePowerGroundOrientation,
   planInsideOutBusRoutes,
   detectCollinearWireOverlaps,
+  isWirePixelVerified,
+  isHiZBusSpec,
+  computeCalibrationOffset,
 } from './layout.js';
 import { pollState } from './poll.js';
 import { checkArtifact } from './keil.js';
@@ -1933,7 +1937,7 @@ export async function deleteItems(
       if (!d1.changed) {
         retried = true;
         await delay(80);
-        await ensureSelectionMode(s.pid);
+        await restoreSelectionMode(s.pid);
         const secondPass = await runDeletePass();
         deleted = secondPass.passDeleted;
         failedAt = secondPass.passFailedAt;
@@ -2204,6 +2208,7 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
         failedAt = toLabel[lblRes.failedAt]?.idx ?? lblRes.failedAt;
         failure = lblRes.results?.[lblRes.failedAt]?.error ?? 'Terminal labeling failed';
       }
+      pipelineSelectionMode.delete(s.pid);
     }
   }
   const out: any = {
@@ -2702,7 +2707,7 @@ export type TestbenchControlEntry = {
 };
 
 export type TestbenchMap = {
-  version: '2.2';
+  version: '2.2' | '3.0';
   projectFile?: string;
   controls: Record<string, TestbenchControlEntry>;
   probes: ProbePoint[];
@@ -2720,6 +2725,7 @@ export type SimTestStep = {
   writeBus?: Record<string, string | number>;
   pulse?: string | string[];
   pulseMs?: number;
+  toggleClicks?: 1 | 2;
   waitMs?: number;
   expect?: Record<string, 0 | 1 | 'HIGH' | 'LOW' | 'HIZ'>;
   expectBus?: Record<string, string | number>;
@@ -2831,8 +2837,8 @@ async function resolveTestbenchMap(
 export async function simTest(opts: SimTestOptions) {
   const tbMap = await resolveTestbenchMap(opts);
   const probes: ProbePoint[] = opts.probes?.length ? opts.probes : (tbMap?.probes ?? []);
-  if (!probes.length || probes.length > 32) {
-    throw new Error('Expected 1..32 probes (pass probes or a testbenchMap containing probes)');
+  if (!probes.length || probes.length > 64) {
+    throw new Error('Expected 1..64 probes (pass probes or a testbenchMap containing probes)');
   }
   if (!opts.steps.length || opts.steps.length > 32) throw new Error('Expected 1..32 test steps');
   let targetPid = opts.pid;
@@ -2904,7 +2910,7 @@ export async function simTest(opts: SimTestOptions) {
       for (const [busName, expRaw] of Object.entries(step.expectBus)) {
         const ordered = tbMap.buses[busName];
         if (!ordered?.length) throw new Error(`Unknown bus "${busName}" in step "${step.name}"`);
-        parseBusValue(expRaw, ordered.length);
+        if (!isHiZBusSpec(expRaw)) parseBusValue(expRaw, ordered.length);
       }
     }
   }
@@ -3023,17 +3029,20 @@ export async function simTest(opts: SimTestOptions) {
             const ctrl = tbMap.controls[pName];
             if (!ctrl) throw new Error(`Unknown pulse control "${pName}" in testbenchMap`);
             if (ctrl.kind === 'toggle') {
-              const bRes = await batch(
-                currentSnapshotId,
-                [{ kind: 'click', x: ctrl.x, y: ctrl.y, button: 'left', double: false }],
-                80,
-                false,
-                { returnImage: false },
-              );
-              if (bRes.partial) {
-                throw new Error(bRes.failure || `Toggle pulse "${pName}" failed`);
+              const clicks = step.toggleClicks ?? 2;
+              for (let c = 0; c < clicks; c++) {
+                const bRes = await batch(
+                  currentSnapshotId,
+                  [{ kind: 'click', x: ctrl.x, y: ctrl.y, button: 'left', double: false }],
+                  80,
+                  false,
+                  { returnImage: false },
+                );
+                if (bRes.partial) {
+                  throw new Error(bRes.failure || `Toggle pulse "${pName}" failed`);
+                }
+                await delay(pMs);
               }
-              await delay(pMs);
             } else {
               const activeVal: 0 | 1 = ctrl.activeLow ? 0 : 1;
               const idleVal: 0 | 1 = ctrl.activeLow ? 1 : 0;
@@ -3091,9 +3100,59 @@ export async function simTest(opts: SimTestOptions) {
       const busReadings: Record<string, any> = {};
       if (step.expectBus) {
         if (!tbMap?.buses) throw new Error('Step uses expectBus without testbenchMap.buses');
+        const hizProbePoints: ProbePoint[] = [];
+        const probeByName = new Map(probes.map((p) => [p.name, p]));
+        for (const [busName, expRaw] of Object.entries(step.expectBus)) {
+          if (!isHiZBusSpec(expRaw)) continue;
+          const ordered = tbMap.buses[busName] ?? [];
+          for (const bitName of ordered) {
+            const p = probeByName.get(bitName);
+            if (!p) continue;
+            hizProbePoints.push({
+              name: `${bitName}__DOT`,
+              x: p.dotX ?? Math.max(0, p.x - 21),
+              y: p.dotY ?? p.y,
+            });
+          }
+        }
+        let hizDotValues: Record<string, 'HIGH' | 'LOW' | 'HIZ' | 'CONTENTION' | 'UNKNOWN'> = {};
+        if (hizProbePoints.length) {
+          const dotScan = await scanCanvas({
+            pid: targetPid,
+            icBoxes: false,
+            pinTips: false,
+            logicDots: true,
+            probePoints: hizProbePoints,
+            returnImage: false,
+          });
+          currentSnapshotId = dotScan.snapshotId;
+          hizDotValues = (dotScan.probeValues ?? {}) as typeof hizDotValues;
+        }
         for (const [busName, expRaw] of Object.entries(step.expectBus)) {
           const ordered = tbMap.buses[busName];
           if (!ordered?.length) throw new Error(`Unknown bus "${busName}" in testbenchMap.buses`);
+          if (isHiZBusSpec(expRaw)) {
+            const dotMap: Record<string, 0 | 1 | 'HIZ' | 'CONTENTION' | 'UNKNOWN'> = {};
+            const nonHiZ: { probe: string; actual: string }[] = [];
+            for (const bitName of ordered) {
+              const rawSt = hizDotValues[`${bitName}__DOT`] ?? 'UNKNOWN';
+              const mapped: 0 | 1 | 'HIZ' | 'CONTENTION' | 'UNKNOWN' =
+                rawSt === 'HIGH' ? 1 : rawSt === 'LOW' ? 0 : rawSt;
+              dotMap[bitName] = mapped;
+              if (mapped !== 'HIZ') nonHiZ.push({ probe: bitName, actual: String(rawSt) });
+            }
+            const actualFmt = formatBusValue(dotMap, ordered);
+            busReadings[busName] = { ...actualFmt, hex: nonHiZ.length ? actualFmt.hex : 'HIZ' };
+            if (nonHiZ.length) {
+              mismatches.push({
+                bus: busName,
+                expected: 'HIZ',
+                actualBin: actualFmt.bin,
+                nonHiZ,
+              });
+            }
+            continue;
+          }
           const expBits = parseBusValue(expRaw, ordered.length);
           const expHex =
             '0x' +
@@ -3209,6 +3268,7 @@ export async function proteusView(opts: {
   const initial = await inspect(opts.pid, 'dialogs');
   noDialog(initial);
   const targetPid = initial.pid;
+  pipelineSelectionMode.delete(targetPid);
   let sheetBorder:
     | { left: number; right: number; top: number; bottom: number; isFit: boolean }
     | undefined;
@@ -3224,13 +3284,36 @@ export async function proteusView(opts: {
         if (!cf1.isFit) {
           fitRetried = true;
           try {
-            await proteusMenu(targetPid, 'invoke', 'Zoom Entire Sheet');
+            // Proteus 8.17 actual menu command: View/Zoom To View Entire Sheet (331)
+            await proteusMenu(targetPid, 'invoke', undefined, 331);
           } catch {
-            await keys('{ESC}', targetPid).catch(() => {});
-            await keys(resolveProteusKey('zoom_fit'), targetPid);
+            try {
+              await proteusMenu(targetPid, 'invoke', 'Zoom To View Entire Sheet');
+            } catch {
+              await keys('{ESC}', targetPid).catch(() => {});
+              await keys(resolveProteusKey('zoom_fit'), targetPid);
+            }
           }
           await delay(180);
-          const cf2 = await checkFit(targetPid).catch(() => undefined);
+          let cf2 = await checkFit(targetPid).catch(() => undefined);
+          // Overview Box ClipCursor release fallback if still not fitted
+          if (cf2 && !cf2.isFit && 100 < initial.bounds.width && 180 < initial.bounds.height) {
+            await desktop('click', {
+              pid: targetPid,
+              x: 100,
+              y: 180,
+              button: 'left',
+              double: false,
+              expectedX: initial.bounds.x,
+              expectedY: initial.bounds.y,
+              expectedWidth: initial.bounds.width,
+              expectedHeight: initial.bounds.height,
+            }).catch(() => {});
+            await keys('{ESC}', targetPid).catch(() => {});
+            await proteusMenu(targetPid, 'invoke', undefined, 331).catch(() => {});
+            await delay(180);
+            cf2 = await checkFit(targetPid).catch(() => undefined);
+          }
           if (cf2) sheetBorder = cf2.sheetBorder;
         }
         fitVerified = Boolean(sheetBorder?.isFit);
@@ -3660,18 +3743,18 @@ export async function connectBus(
       const d1 = await diffRoi(s.pid, roiToken, roi, true).catch(() => undefined);
       if (d1) {
         greenDelta = d1.greenDelta;
-        if (d1.greenDelta <= 0 && !d1.changed) {
+        if (!isWirePixelVerified(d1)) {
           retried = true;
           await delay(100);
-          await ensureSelectionMode(s.pid);
+          await restoreSelectionMode(s.pid);
           const second = await runBusChunks();
           failed = second.f;
           failure = second.errMsg;
           const d2 = await diffRoi(s.pid, roiToken, roi, false).catch(() => undefined);
           greenDelta = d2?.greenDelta ?? greenDelta;
-          pixelVerified = Boolean(d2 && (d2.greenDelta > 0 || d2.changed));
+          pixelVerified = isWirePixelVerified(d2);
         } else {
-          pixelVerified = d1.greenDelta > 0 || d1.changed;
+          pixelVerified = true;
         }
       }
     }
@@ -4167,7 +4250,7 @@ export async function buildTestbench(
     return { busName: bus.busName, expanded };
   });
   const totalProbes = expandedBuses.reduce((n, b) => n + b.expanded.length, 0);
-  if (totalProbes > 32) throw new Error(`Total output probes (${totalProbes}) exceeds 32 limit`);
+  if (totalProbes > 64) throw new Error(`Total output probes (${totalProbes}) exceeds 64 limit`);
 
   // Validate mapOutputPath up front (including symlink protection) before touching UI
   let mapPath: string | undefined;
@@ -4217,13 +4300,14 @@ export async function buildTestbench(
   // Real Proteus 8.17 geometry (float pitch, rounded from origin -> zero drift):
   // LOGICSTATE/LOGICTOGGLE placed at (x,y): pin tip at +2*pitch, body center at -1.25*pitch
   // DEFAULT mirror_x terminal at x + 3*pitch -> left pin tip at x + 2*pitch (auto-wired)
-  // Output DEFAULT terminal at termX -> right pin tip at termX + 1*pitch; LOGICPROBE at termX + 3*pitch -> left pin tip at termX + 2*pitch -> auto-wire 1-grid bridge!
+  // Output DEFAULT terminal at termX -> right pin tip at termX + 1*pitch; LOGICPROBE at termX + 3*pitch -> left pin tip AT termX + 3*pitch (auto-wire 2-grid bridge).
   const termOffset = Math.round(3 * pitch);
   const inputPinOff = Math.round(2 * pitch);
   const inputBodyOff = -Math.round(1.25 * pitch);
   const probeBodyOff = Math.round(1.4 * pitch);
   const outTermPinOff = Math.round(1 * pitch);
-  const outProbePinOff = Math.round(2 * pitch);
+  // Proteus 8.17 LOGICPROBE left pin tip is AT probeX (= termX + 3*pitch), NOT probeX - 1*pitch.
+  const outProbePinOff = Math.round(3 * pitch);
 
   type PlannedToggle = {
     name: string;
@@ -4490,7 +4574,7 @@ export async function buildTestbench(
       throw new Error(pRes.failure || `Failed placing LOGICPROBE for ${b.busName}`);
     placedProbes += pRes.placed;
     if (autoWire) {
-      // Wire 1-grid bridge between DEFAULT terminal right pin (termX + 1*pitch) and LOGICPROBE left pin (termX + 2*pitch)
+      // Wire 2-grid bridge between DEFAULT terminal right pin (termX + 1*pitch) and LOGICPROBE left pin (termX + 3*pitch)
       wiredCount += await wirePairsChunked(
         b.rowItems.map((it) => ({ x: b.termX + outTermPinOff, y: it.y })),
         b.rowItems.map((it) => ({ x: b.termX + outProbePinOff, y: it.y })),
@@ -4820,6 +4904,8 @@ export type PipelineStep = {
     | 'click'
     | 'restart_project'
     | 'save_project'
+    | 'export_graphics'
+    | 'calibrate_tb'
     | 'wait';
   args?: Record<string, any>;
   continueOnError?: boolean;
@@ -5067,6 +5153,7 @@ async function runPipelineSteps(
             res = await scanCanvas({ returnImage: false, ...a });
             break;
           case 'menu':
+            if (curPid) pipelineSelectionMode.delete(curPid);
             if (a.pid) pipelineSelectionMode.delete(a.pid);
             res = await proteusMenu(a.pid, a.action ?? 'invoke', a.query, a.command);
             break;
@@ -5076,6 +5163,7 @@ async function runPipelineSteps(
                 `pipeline keys requires a valid named key from PROTEUS_KEY_MAP (got "${String(a.key)}")`,
               );
             }
+            if (curPid) pipelineSelectionMode.delete(curPid);
             if (a.pid) pipelineSelectionMode.delete(a.pid);
             res = await keys(resolveProteusKey(a.key as ProteusKey), a.pid);
             break;
@@ -5089,6 +5177,7 @@ async function runPipelineSteps(
             }
             if (!a.name && !a.automationId)
               throw new Error('pipeline control requires name or automationId');
+            if (curPid) pipelineSelectionMode.delete(curPid);
             if (a.pid) pipelineSelectionMode.delete(a.pid);
             res = await desktop(ctrlAction, a);
             break;
@@ -5121,6 +5210,12 @@ async function runPipelineSteps(
               throw new Error('pipeline save_project allowOriginal must be a boolean');
             }
             res = await saveProject(a.file, a.pid, a.allowOriginal === true);
+            break;
+          case 'export_graphics':
+            res = await exportGraphics(a);
+            break;
+          case 'calibrate_tb':
+            res = await calibrateTestbench(a);
             break;
           case 'wait': {
             const rawMs = a.ms === undefined ? 100 : Number(a.ms);
@@ -5274,5 +5369,307 @@ export async function runPlan(opts: {
   return {
     ...out,
     reportPath,
+  };
+}
+
+// ============================================================
+// v2.7 New Tools: exportGraphics (300-DPI) & calibrateTestbench
+// ============================================================
+
+export type ExportGraphicsOptions = {
+  pid?: number;
+  outputPath: string;
+  format?: 'bitmap' | 'svg' | 'pdf';
+  dpi?: 100 | 200 | 300 | 400 | 600;
+  colours?: 'mono' | '16' | '256' | 'display';
+  scope?: 'current_sheet' | 'marked_area' | 'all_sheets';
+};
+
+const DPI_AUTOMATION_IDS: Record<number, string> = {
+  100: '1024',
+  200: '1025',
+  300: '1026',
+  400: '1027',
+  600: '1028',
+};
+const COLOUR_AUTOMATION_IDS: Record<string, string> = {
+  mono: '1536',
+  '16': '1537',
+  '256': '1538',
+  display: '1539',
+};
+const SCOPE_AUTOMATION_IDS: Record<string, string> = {
+  marked_area: '512',
+  current_sheet: '514',
+  all_sheets: '515',
+};
+
+async function waitForStableFile(filePath: string, timeoutMs = 20000): Promise<Buffer> {
+  const deadline = Date.now() + timeoutMs;
+  let prevLen = -1;
+  let stableSince = 0;
+  while (Date.now() < deadline) {
+    try {
+      const buf = await fs.readFile(filePath);
+      if (buf.length > 0 && buf.length === prevLen) {
+        if (!stableSince) stableSince = Date.now();
+        if (Date.now() - stableSince >= 250) return buf;
+      } else {
+        prevLen = buf.length;
+        stableSince = 0;
+      }
+    } catch {
+      prevLen = -1;
+      stableSince = 0;
+    }
+    await delay(150);
+  }
+  throw new Error(`Timed out waiting for exported graphics file: ${filePath}`);
+}
+
+/**
+ * Hardened output-file path validator: requires absolute non-traversal path inside allowedRoots,
+ * rejects symlinks (existing or dangling), verifies existing targets via allowed(), and optionally
+ * blocks overwriting protected Proteus project/backup files (.pdsprj, .dsn, .bak.*).
+ */
+export async function resolveSafeOutputFile(
+  rawPath: string,
+  opts?: { blockProtected?: boolean },
+): Promise<string> {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    throw new Error('Output path must be a non-empty string');
+  }
+  if (!path.isAbsolute(rawPath)) {
+    throw new Error(`Output path must be absolute: ${rawPath}`);
+  }
+  const trimmed = rawPath.trim();
+  const rawBase = path.basename(trimmed);
+  if (
+    !rawBase ||
+    rawBase === '.' ||
+    rawBase === '..' ||
+    trimmed.endsWith(path.sep) ||
+    trimmed.endsWith('/')
+  ) {
+    throw new Error(`Invalid output file basename: ${rawPath}`);
+  }
+  const abs = path.resolve(trimmed);
+  const base = path.basename(abs);
+  if (!base || base === '.' || base === '..') {
+    throw new Error(`Invalid resolved output file path: ${rawPath}`);
+  }
+  if (opts?.blockProtected && (/\.(pdsprj|dsn)$/i.test(base) || /\.bak\./i.test(base))) {
+    throw new Error(`Refusing to overwrite protected project/backup file: ${base}`);
+  }
+  const safeDir = await allowedDir(path.dirname(abs));
+  const candidate = path.join(safeDir, base);
+  try {
+    const st = await fs.lstat(candidate);
+    if (st.isSymbolicLink()) {
+      throw new Error(`Refusing to write through symbolic link: ${candidate}`);
+    }
+    return await allowed(candidate);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    return candidate;
+  }
+}
+
+async function convertBmpToPng(bmpPath: string, pngPath: string): Promise<void> {
+  // Pass paths via Base64-encoded UTF-8 JSON to prevent PowerShell string/smart-quote injection.
+  const payload = Buffer.from(JSON.stringify({ bmpPath, pngPath }), 'utf8').toString('base64');
+  const ps = [
+    'Add-Type -AssemblyName System.Drawing',
+    `$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json`,
+    '$img = [System.Drawing.Image]::FromFile($p.bmpPath)',
+    'try {',
+    '  $img.Save($p.pngPath, [System.Drawing.Imaging.ImageFormat]::Png)',
+    '} finally { $img.Dispose() }',
+  ].join('; ');
+  const res = await run('powershell.exe', ['-NoProfile', '-Command', ps], 25000);
+  if (res.code !== 0 || res.timedOut) {
+    throw new Error(`BMP->PNG conversion failed: ${res.stderr || res.stdout}`);
+  }
+}
+
+export async function exportGraphics(opts: ExportGraphicsOptions) {
+  const format = opts.format ?? 'bitmap';
+  if (format !== 'bitmap' && format !== 'svg' && format !== 'pdf') {
+    throw new Error(`Invalid export format "${String(format)}" (expected bitmap|svg|pdf)`);
+  }
+  const dpi = opts.dpi ?? 300;
+  const colours = opts.colours ?? 'display';
+  const scope = opts.scope ?? 'current_sheet';
+  const safeOut = await resolveSafeOutputFile(opts.outputPath, { blockProtected: true });
+  const safeDir = path.dirname(safeOut);
+  await fs.mkdir(safeDir, { recursive: true });
+
+  const initial = await inspect(opts.pid, 'dialogs');
+  noDialog(initial);
+  const targetPid = initial.pid;
+  const ext = path.extname(safeOut).toLowerCase();
+  const isBmpToPng = format === 'bitmap' && ext === '.png';
+  const stagePath =
+    format === 'bitmap'
+      ? path.join(ARTIFACTS, `export-${id()}.BMP`)
+      : path.join(ARTIFACTS, `export-${id()}.${format === 'svg' ? 'SVG' : 'PDF'}`);
+  const menuCmd = format === 'bitmap' ? 22 : format === 'svg' ? 28 : 26;
+  const dlgPat =
+    'Export Bitmap|Export SVG|Export Adobe PDF|Export|Save As|Confirm Save As|保存|export';
+
+  const dlgCtrl = async (
+    automationId: string,
+    cls: string,
+    value?: string,
+    expectedExportPath?: string,
+  ) => {
+    const r = await desktop(value === undefined ? 'invoke' : 'set_value', {
+      pid: targetPid,
+      scope: 'export',
+      dialogPattern: dlgPat,
+      expectedExportPath,
+      automationId,
+      class: cls,
+      value,
+    });
+    if (value !== undefined && !r.verified) {
+      throw new Error(`Export dialog readback failed for aid=${automationId}`);
+    }
+    return r;
+  };
+
+  try {
+    await desktop('menu', { pid: targetPid, command: menuCmd });
+    const dlgOpen = await pollState(
+      () => inspect(targetPid, 'dialogs'),
+      (s) =>
+        s.controls.some(
+          (c) => c.type === 'ControlType.Window' && c.enabled && /Export/i.test(c.name),
+        ),
+      8000,
+      120,
+    );
+    if (!dlgOpen.matched) throw new Error('Export dialog did not open');
+    if (format === 'bitmap') {
+      await dlgCtrl(SCOPE_AUTOMATION_IDS[scope] ?? '514', 'Button');
+      await dlgCtrl(DPI_AUTOMATION_IDS[dpi] ?? '1026', 'Button');
+      await dlgCtrl(COLOUR_AUTOMATION_IDS[colours] ?? '1539', 'Button');
+      await dlgCtrl('157', 'Button');
+      const saveOpen = await pollState(
+        () => inspect(targetPid, 'dialogs'),
+        (s) =>
+          s.controls.some(
+            (c) =>
+              c.type === 'ControlType.Window' &&
+              c.enabled &&
+              !/^Export Bitmap$/i.test(c.name) &&
+              /Save|Bitmap|Export/i.test(c.name),
+          ),
+        6000,
+        120,
+      );
+      if (!saveOpen.matched) throw new Error('Save-As bitmap dialog did not open');
+      await dlgCtrl('1148', 'Edit', stagePath);
+      await dlgCtrl('1', 'Button', undefined, stagePath);
+      await delay(200);
+      await dlgCtrl('1', 'Button');
+    } else {
+      await dlgCtrl('157', 'Button').catch(() => {});
+      await delay(150);
+      await dlgCtrl('1148', 'Edit', stagePath);
+      await dlgCtrl('1', 'Button', undefined, stagePath);
+      await delay(200);
+      await dlgCtrl('1', 'Button').catch(() => {});
+    }
+
+    const rawBuf = await waitForStableFile(stagePath, 25000);
+    if (isBmpToPng && rawBuf.slice(0, 2).toString('ascii') === 'BM') {
+      await convertBmpToPng(stagePath, safeOut);
+      await fs.unlink(stagePath).catch(() => {});
+    } else {
+      await fs.writeFile(safeOut, rawBuf);
+      await fs.unlink(stagePath).catch(() => {});
+    }
+    const finalBuf = await fs.readFile(safeOut);
+    return {
+      pid: targetPid,
+      path: safeOut,
+      format,
+      dpi: format === 'bitmap' ? dpi : undefined,
+      bytes: finalBuf.length,
+      sha256: hash(finalBuf),
+      convertedFromBmp: isBmpToPng && rawBuf.slice(0, 2).toString('ascii') === 'BM',
+      verified: finalBuf.length > 0,
+    };
+  } catch (e) {
+    await keys('{ESC}', targetPid).catch(() => {});
+    await delay(100);
+    await keys('{ESC}', targetPid).catch(() => {});
+    await fs.unlink(stagePath).catch(() => {});
+    throw e;
+  }
+}
+
+export type CalibrateTestbenchOptions = {
+  pid?: number;
+  testbenchMapPath: string;
+  outputPath?: string;
+  save?: boolean;
+  maxShiftPx?: number;
+  tolerancePx?: number;
+  compact?: boolean;
+};
+
+export async function calibrateTestbench(opts: CalibrateTestbenchOptions) {
+  const safeMapPath = await allowed(opts.testbenchMapPath);
+  const raw = JSON.parse(await fs.readFile(safeMapPath, 'utf8')) as TestbenchMap;
+  if (!raw || !raw.controls || !Array.isArray(raw.probes)) {
+    throw new Error(`Invalid testbenchMap JSON at ${safeMapPath}`);
+  }
+  const scan = await scanCanvas({
+    pid: opts.pid,
+    icBoxes: false,
+    pinTips: false,
+    logicDots: false,
+    logicControls: true,
+    returnImage: false,
+  });
+  const cal = computeCalibrationOffset(raw.controls, scan.logicControls ?? [], {
+    maxShiftPx: opts.maxShiftPx,
+    tolerancePx: opts.tolerancePx,
+  });
+  const shifted: TestbenchMap = JSON.parse(JSON.stringify(raw));
+  const clamp = (v: number) => Math.max(0, Math.round(v));
+  for (const c of Object.values(shifted.controls)) {
+    c.x = clamp(c.x + cal.dx);
+    c.y = clamp(c.y + cal.dy);
+    if (c.probeX !== undefined) c.probeX = clamp(c.probeX + cal.dx);
+    if (c.probeY !== undefined) c.probeY = clamp(c.probeY + cal.dy);
+  }
+  for (const p of shifted.probes) {
+    p.x = clamp(p.x + cal.dx);
+    p.y = clamp(p.y + cal.dy);
+    if (p.dotX !== undefined) p.dotX = clamp(p.dotX + cal.dx);
+    if (p.dotY !== undefined) p.dotY = clamp(p.dotY + cal.dy);
+  }
+  let savedPath: string | undefined;
+  if (opts.outputPath || opts.save) {
+    const dest = opts.outputPath ?? safeMapPath;
+    savedPath = await resolveSafeOutputFile(dest, { blockProtected: true });
+    await fs.mkdir(path.dirname(savedPath), { recursive: true });
+    await fs.writeFile(savedPath, JSON.stringify(shifted, null, 2), 'utf8');
+  }
+  const compact = opts.compact !== false;
+  return {
+    pid: scan.pid,
+    dx: cal.dx,
+    dy: cal.dy,
+    matchedControls: cal.matched,
+    totalControls: cal.total,
+    confidence: cal.confidence,
+    maxResidualPx: cal.maxResidualPx,
+    ...(savedPath ? { savedPath } : {}),
+    ...(compact ? {} : { calibratedMap: shifted }),
+    verified: true,
   };
 }
