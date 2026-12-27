@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -148,3 +149,67 @@ for (const app of ['keil', 'proteus'])
       await client.close();
     }
   });
+
+test('docs, badges, package metadata, and SKILL.md stay synced with server.ts', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'src/server.ts'), 'utf8');
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(ROOT, 'skill/SKILL.md'), 'utf8');
+
+  assert.equal(lock.name, 'proteus-mcp');
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].name, 'proteus-mcp');
+  assert.equal(lock.packages[''].version, pkg.version);
+  assert.ok(
+    serverSrc.includes(`new McpServer({ name: \`\${app}-mcp\`, version: '${pkg.version}' })`),
+    'src/server.ts McpServer version must match package.json',
+  );
+
+  const proteusTools = [
+    'proteus_installation_check',
+    ...[...serverSrc.matchAll(/tool\s*\(\s*'(proteus_[a-z0-9_]+)'/g)].map((m) => m[1]),
+  ];
+  assert.equal(new Set(proteusTools).size, proteusTools.length, 'Duplicate proteus tool names');
+
+  assert.ok(
+    readme.includes(`(${proteusTools.length} tools — v${pkg.version})`),
+    'README English tool count/version mismatch',
+  );
+  assert.ok(
+    readme.includes(`(${proteusTools.length} tool — v${pkg.version})`),
+    'README Vietnamese tool count/version mismatch',
+  );
+  assert.ok(skill.includes(`(${proteusTools.length} tools)`), 'skill/SKILL.md tool count mismatch');
+
+  const viSplitIdx = readme.indexOf('# Tiếng Việt');
+  assert.ok(viSplitIdx > 0, 'README.md must contain # Tiếng Việt section');
+  const enSection = readme.slice(0, viSplitIdx);
+  const viSection = readme.slice(viSplitIdx);
+  for (const name of proteusTools) {
+    assert.ok(enSection.includes(name), `README # English missing ${name}`);
+    assert.ok(viSection.includes(name), `README # Tiếng Việt missing ${name}`);
+  }
+
+  const pipelineBlock = serverSrc.match(
+    /tool\(\s*'proteus_pipeline'[\s\S]*?tool:\s*z\.enum\(\[([\s\S]*?)\]\)/,
+  );
+  assert.ok(pipelineBlock, 'Could not locate proteus_pipeline tool enum in src/server.ts');
+  const pipelineStepCount = [...pipelineBlock[1].matchAll(/'([a-z0-9_]+)'/g)].length;
+  assert.ok(
+    skill.includes(`up to 60 steps, ${pipelineStepCount} tools`),
+    `skill/SKILL.md must cite ${pipelineStepCount} pipeline tools`,
+  );
+
+  const badgeFiles = ['version.svg', 'tools.svg', 'tests.svg', 'platform.svg', 'license.svg'];
+  for (const file of badgeFiles) {
+    const svgPath = path.join(ROOT, 'docs/badges', file);
+    assert.ok(fs.existsSync(svgPath), `Missing badge ${file}`);
+    const svg = fs.readFileSync(svgPath, 'utf8');
+    assert.ok(svg.includes('<svg'), `${file} is not valid SVG`);
+  }
+  const versionSvg = fs.readFileSync(path.join(ROOT, 'docs/badges/version.svg'), 'utf8');
+  const toolsSvg = fs.readFileSync(path.join(ROOT, 'docs/badges/tools.svg'), 'utf8');
+  assert.ok(versionSvg.includes(`v${pkg.version}`), 'version.svg out of sync');
+  assert.ok(toolsSvg.includes(`${proteusTools.length} tools`), 'tools.svg out of sync');
+});

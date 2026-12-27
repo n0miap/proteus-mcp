@@ -1,14 +1,14 @@
 # proteus-mcp
 
-[![Version](https://img.shields.io/badge/version-v2.7.0-blue)](https://github.com/n0miap/proteus-mcp/releases/tag/v2.7.0)
-[![Tools](https://img.shields.io/badge/proteus--mcp-51%20tools-success)](#tools-overview)
-[![Tests](https://img.shields.io/badge/tests-89%2F89%20PASS-brightgreen)](https://github.com/n0miap/proteus-mcp/actions)
-[![Platform](https://img.shields.io/badge/Proteus-8.17%20English%20%7C%20125%25%20DPI-orange)](#safety--limitations)
-[![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+[![Version](docs/badges/version.svg)](https://github.com/n0miap/proteus-mcp/releases/tag/v2.7.0)
+[![Tools](docs/badges/tools.svg)](#tools-overview)
+[![Tests](docs/badges/tests.svg)](https://github.com/n0miap/proteus-mcp/actions)
+[![Platform](docs/badges/platform.svg)](#safety--limitations)
+[![License](docs/badges/license.svg)](LICENSE)
 
 Windows stdio MCP server & Antigravity skill for **Proteus 8 Professional** automation (verified on **Proteus 8.17 English, 1920×1080 @ 125% DPI, Node.js v26**), with optional `keil-mcp` support.
 
-**[English](#english) · [Tiếng Việt](#tiếng-việt) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/n0miap/proteus-mcp/releases)**
+**[English](#english) · [Tiếng Việt](#tiếng-việt) · [Safety & Limitations](#safety--limitations) · [An toàn & Giới hạn](#an-toàn--giới-hạn) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/n0miap/proteus-mcp/releases)**
 
 > Forked & customized from [`jackmaikr4-sketch/keil-proteus-automation-skill-mcp`](https://github.com/jackmaikr4-sketch/keil-proteus-automation-skill-mcp) (MIT License).
 
@@ -32,7 +32,7 @@ Built, routed, audited, and live-verified in **Proteus 8.17** using `proteus-mcp
 | ALU Truth Table + Cross-Sheet Registers Sim | **ALU 12 / 12 PASS · Sheet 3 Cross-Sheet 47 / 47 PASS** |
 | Bus Contention (`maxYellowContention`) | **0** (`BUS7..0_DOT` verified `HIZ` 8/8) |
 | Simulation Log Errors / Warnings (`QTool` OCR) | **0 / 0** |
-| Unit & Regression Tests (`npm.cmd test`) | **89 / 89 PASS** |
+| Unit & Regression Tests (`npm.cmd test`) | **90 / 90 PASS** |
 
 ### Automation Velocity Benchmark / Benchmark tốc độ tự động hóa (Sheet 1 → Sheet 2 → Sheet 3)
 
