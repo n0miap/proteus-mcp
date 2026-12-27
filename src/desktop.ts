@@ -88,6 +88,85 @@ export async function desktop(
   }
   return v;
 }
+export function compileSafeRegex(pattern: string, label = 'pattern'): RegExp {
+  if (typeof pattern !== 'string' || pattern.length === 0 || pattern.length > 128) {
+    throw new Error(`Invalid ${label} regex length (expected 1..128 chars)`);
+  }
+  if (/\([^)]*[+*][^)]*\)[+*{]|([+*]|\{\d+,\d*\})\s*([+*]|\{\d+)/.test(pattern)) {
+    throw new Error(`Unsafe ${label} regex pattern (nested quantifiers rejected)`);
+  }
+  try {
+    return new RegExp(pattern, 'i');
+  } catch (e) {
+    throw new Error(
+      `Invalid ${label} regex "${pattern}": ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+export function filterInspection(
+  res: Inspection,
+  opts?: { filter?: string; maxItems?: number; verbose?: boolean; scope?: string },
+) {
+  if (opts?.verbose || opts?.scope === 'dialogs') return res;
+  const totalControls = res.controls.length;
+  let controls = res.controls;
+  if (opts?.filter) {
+    const re = compileSafeRegex(opts.filter, 'filter');
+    controls = controls.filter(
+      (c) =>
+        re.test(c.name || '') ||
+        re.test(c.automationId || '') ||
+        re.test(c.class || '') ||
+        re.test(c.value || '') ||
+        re.test(c.type || ''),
+    );
+  }
+  const maxItems = Math.max(1, Math.min(500, opts?.maxItems ?? 60));
+  const truncated = controls.length > maxItems;
+  return {
+    ...res,
+    controls: controls.slice(0, maxItems),
+    totalControls,
+    truncated,
+  };
+}
+export function compactScanResult(scan: any, includePinTips = false) {
+  const out: any = {
+    pid: scan.pid,
+    snapshotId: scan.snapshotId,
+    gridPitchPx: scan.gridPitchPx,
+    bounds: scan.bounds,
+    returnImage: Boolean(scan.returnImage),
+  };
+  if (scan.path) out.path = scan.path;
+  if (Array.isArray(scan.icBoxes)) {
+    out.icBoxes = scan.icBoxes.map((b: any) => ({
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      centerX: b.centerX,
+      centerY: b.centerY,
+      ...(includePinTips && b.pins ? { pins: b.pins } : {}),
+    }));
+  }
+  if (scan.logicDots) {
+    const ld: any = {
+      redHigh: scan.logicDots.redHigh,
+      blueLow: scan.logicDots.blueLow,
+      grayHiZ: scan.logicDots.grayHiZ,
+      yellowContention: scan.logicDots.yellowContention,
+    };
+    if (scan.logicDots.contentionPoints?.length) {
+      ld.contentionPoints = scan.logicDots.contentionPoints.slice(0, 10);
+    }
+    out.logicDots = ld;
+  }
+  if (scan.probeValues) out.probeValues = scan.probeValues;
+  if (scan.wires) out.wires = scan.wires;
+  if (scan.logicControls) out.logicControls = scan.logicControls;
+  return out;
+}
 export const inspect = (
   pid?: number,
   scope?: 'dialogs' | 'export' | 'devices',
@@ -171,12 +250,7 @@ const snapshots = new Map<
   string,
   { pid: number; title: string; bounds: Inspection['bounds']; time: number; path: string }
 >();
-function registerSnapshot(
-  pid: number,
-  title: string,
-  bounds: Inspection['bounds'],
-  shotPath = '',
-) {
+function registerSnapshot(pid: number, title: string, bounds: Inspection['bounds'], shotPath = '') {
   const snapshotId = id();
   const now = Date.now();
   for (const [key, old] of snapshots) if (now - old.time > SNAPSHOT_TTL_MS) snapshots.delete(key);
@@ -295,7 +369,9 @@ export async function statusBar(pid?: number): Promise<{
 }
 export async function readSimLogWindow(
   pid?: number,
-  opts: { openTab?: boolean; titlePattern?: string; saveImage?: boolean } | boolean = false,
+  opts:
+    | { openTab?: boolean; titlePattern?: string; saveImage?: boolean; closeAfter?: boolean }
+    | boolean = false,
 ): Promise<{
   pid: number;
   found: boolean;
@@ -305,17 +381,38 @@ export async function readSimLogWindow(
   path?: string;
   lines: string[];
   availableToolWindows?: string[];
+  closedAfter?: boolean;
+  closedCount?: number;
 }> {
   const o = typeof opts === 'boolean' ? { openTab: opts } : opts;
+  if (o.titlePattern) compileSafeRegex(o.titlePattern, 'titlePattern');
   const output = o.saveImage ? path.join(ARTIFACTS, `toolwin-${id()}.png`) : undefined;
   const res = await desktop('read_sim_log', {
     pid,
     openTab: Boolean(o.openTab),
     ...(o.titlePattern ? { titlePattern: o.titlePattern } : {}),
+    ...(o.closeAfter !== undefined ? { closeAfter: Boolean(o.closeAfter) } : {}),
     ...(output ? { output } : {}),
   });
   if (output) void pruneOldArtifacts();
   return res;
+}
+export async function closeToolWindows(
+  pid?: number,
+  titlePattern?: string,
+  hideFallback = true,
+): Promise<{
+  pid: number;
+  closedCount: number;
+  closedTitles: string[];
+  remainingVisible: string[];
+}> {
+  if (titlePattern) compileSafeRegex(titlePattern, 'titlePattern');
+  return desktop('close_tool_windows', {
+    pid,
+    ...(titlePattern ? { titlePattern } : {}),
+    hideFallback,
+  });
 }
 export async function scanCanvas(opts: ScanCanvasOptions = {}) {
   const output = opts.returnImage ? path.join(ARTIFACTS, `screen-${id()}.png`) : undefined;
@@ -328,7 +425,7 @@ export async function scanCanvas(opts: ScanCanvasOptions = {}) {
     scanX: opts.scanX,
     scanY: opts.scanY,
     icBoxes: opts.icBoxes ?? true,
-    pinTips: opts.pinTips ?? (opts.icBoxes ?? true),
+    pinTips: opts.pinTips ?? opts.icBoxes ?? true,
     logicDots: opts.logicDots ?? true,
     logicControls: opts.logicControls ?? false,
     probeXY,
@@ -412,13 +509,18 @@ export function assertSafeCanvasPoint(
     }
   }
 }
-export const listWindows = () => desktop('list_windows') as Promise<{ pid: number; title: string }[]>;
+export const listWindows = () =>
+  desktop('list_windows') as Promise<{ pid: number; title: string }[]>;
 export const closeWindow = (pid: number, force = false) =>
-  desktop('close_window', { pid, force }) as Promise<{ closed: boolean; pid: number; method?: string }>;
+  desktop('close_window', { pid, force }) as Promise<{
+    closed: boolean;
+    pid: number;
+    method?: string;
+  }>;
 export async function labelPoints(
   snapshotId: string,
-  items: { x: number; y: number; label: string; double?: boolean }[],
-  opts: { dialogPattern?: string; settleMs?: number } = {},
+  items: { x: number; y: number; label: string; double?: boolean; clearAll?: boolean }[],
+  opts: { dialogPattern?: string; settleMs?: number; clearAll?: boolean } = {},
 ) {
   if (!items.length || items.length > 50) throw new Error('Expected 1..50 label items');
   const s = snapshotTarget(snapshotId);
@@ -428,6 +530,7 @@ export async function labelPoints(
     items,
     dialogPattern: opts.dialogPattern ?? 'Label|Terminal|Wire|标号',
     settleMs: opts.settleMs ?? 50,
+    ...(opts.clearAll !== undefined ? { clearAll: Boolean(opts.clearAll) } : {}),
     expectedX: s.bounds.x,
     expectedY: s.bounds.y,
     expectedWidth: s.bounds.width,

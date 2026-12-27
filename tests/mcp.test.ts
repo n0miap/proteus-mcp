@@ -46,6 +46,8 @@ for (const app of ['keil', 'proteus'])
           'proteus_delete_items',
           'proteus_place_terminals',
           'proteus_place_components',
+          'proteus_place_ic_block',
+          'proteus_rename_terminal',
           'proteus_sim_test',
           'proteus_status',
           'proteus_view',
@@ -59,6 +61,7 @@ for (const app of ['keil', 'proteus'])
           'proteus_build_testbench',
           'proteus_replace_scattered_inputs',
           'proteus_pipeline',
+          'proteus_run_plan',
           'proteus_read_component',
           'proteus_set_component_properties',
           'proteus_parameter_sweep',
@@ -83,11 +86,19 @@ for (const app of ['keil', 'proteus'])
         const auditSchema = list.tools.find((t) => t.name === 'proteus_audit_circuit')!;
         assert.ok(auditSchema.inputSchema.properties!.focusRefs);
         assert.ok(auditSchema.inputSchema.properties!.compact);
+        assert.equal((auditSchema.inputSchema.properties!.compact as any).default, true);
+        assert.ok(auditSchema.inputSchema.properties!.verifySpec);
         assert.ok(auditSchema.inputSchema.properties!.diffFromPrevious);
         assert.ok(auditSchema.inputSchema.properties!.saveBaseline);
         assert.ok(auditSchema.inputSchema.properties!.diffFromBaseline);
         assert.ok(auditSchema.inputSchema.properties!.requiredNets);
         assert.ok(auditSchema.inputSchema.properties!.ignoreIsolated);
+        const logsSchema = list.tools.find((t) => t.name === 'proteus_read_logs')!;
+        assert.equal((logsSchema.inputSchema.properties!.closeAfter as any).default, true);
+        const boxSchema = list.tools.find((t) => t.name === 'proteus_draw_box')!;
+        assert.equal((boxSchema.inputSchema.properties!.style as any).default, '2D GRAPHIC');
+        const pipeSchema = list.tools.find((t) => t.name === 'proteus_pipeline')!;
+        assert.equal((pipeSchema.inputSchema.properties!.steps as any).maxItems, 60);
         const keysSchema = list.tools.find((t) => t.name === 'proteus_keys')!;
         const allowedKeys = (keysSchema.inputSchema.properties!.key as any).enum as string[];
         for (const k of [

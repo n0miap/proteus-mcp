@@ -256,7 +256,9 @@ export function formatBusValue(
   const values = orderedNames.map((name) => bits[name] ?? 'UNKNOWN');
   const allBinary = values.every((v) => v === 0 || v === 1);
   const bin = values
-    .map((v) => (v === 1 ? '1' : v === 0 ? '0' : v === 'HIZ' ? 'Z' : v === 'CONTENTION' ? 'X' : '?'))
+    .map((v) =>
+      v === 1 ? '1' : v === 0 ? '0' : v === 'HIZ' ? 'Z' : v === 'CONTENTION' ? 'X' : '?',
+    )
     .join('');
   if (!allBinary) {
     return { valid: false, hex: null, bin, dec: null, bits: values };

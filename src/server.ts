@@ -131,7 +131,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_inspect',
-    'Read application controls including native edit values and owned dialogs.',
+    'Read application controls including native edit values and owned dialogs. Supports filter (regex) and maxItems (default 60 unless verbose=true).',
     {
       pid,
       scope: z
@@ -140,17 +140,27 @@ if (app === 'keil') {
         .describe(
           'Fast subset: windows/dialogs, export dialog controls, or list items. Omit for full control tree.',
         ),
+      filter: z.string().max(128).optional(),
+      maxItems: z.number().int().min(1).max(500).optional(),
+      verbose: z.boolean().default(false),
     },
-    (a) => ui.inspect(a.pid, a.scope),
+    async (a) =>
+      ui.filterInspection(await ui.inspect(a.pid, a.scope), {
+        filter: a.filter,
+        maxItems: a.maxItems,
+        verbose: a.verbose,
+        scope: a.scope,
+      }),
     true,
   );
   tool(
     'proteus_audit_circuit',
-    'Export fresh netlist and run circuit health audit (v2.4): BOM, isolatedByRef (grouped per IC!), isolatedPins, ignoreIsolated (with range/wildcard e.g. "U1.D0..D3", "U13.*"), requiredNets (asserts IC-to-net links e.g. {ref:"U2", nets:["BUS0..BUS7"]}), unconnected parts, suspected power shorts, saveBaseline/diffFromBaseline (newIsolatedPins/resolvedIsolatedPins), and compact mode.',
+    'Export fresh netlist and run circuit health audit (v2.5): separates GT (DEFAULT) from real powerNets, flags orphanGtNets, supports verifySpec (icPins with VCC/VCC/VDD alias, gates, requiredProbes, requiredControls), isolatedByRef, ignoreIsolated, requiredNets, baseline diff, and defaults to compact=true (<=1.5KB).',
     {
       pid,
       focusRefs: z.array(z.string().min(1).max(32)).max(40).optional(),
-      compact: z.boolean().default(false),
+      compact: z.boolean().default(true),
+      verbose: z.boolean().default(false),
       diffFromPrevious: z.boolean().default(false),
       saveBaseline: z.boolean().default(false),
       diffFromBaseline: z.boolean().default(false),
@@ -164,16 +174,37 @@ if (app === 'keil') {
         .max(20)
         .optional(),
       ignoreIsolated: z.array(z.string().min(1).max(64)).max(64).optional(),
+      verifySpec: z
+        .object({
+          icPins: z
+            .record(z.string(), z.record(z.string(), z.union([z.string(), z.array(z.string())])))
+            .optional(),
+          gates: z
+            .array(
+              z.object({
+                type: z.string().min(1).max(32),
+                minCount: z.number().int().nonnegative().optional(),
+                exactCount: z.number().int().nonnegative().optional(),
+              }),
+            )
+            .max(30)
+            .optional(),
+          requiredProbes: z.array(z.string().min(1).max(64)).max(64).optional(),
+          requiredControls: z.array(z.string().min(1).max(64)).max(64).optional(),
+        })
+        .optional(),
     },
     (a) =>
       proteus.auditCircuit(a.pid, {
         focusRefs: a.focusRefs,
-        compact: a.compact,
+        compact: a.verbose ? false : a.compact,
+        verbose: a.verbose,
         diffFromPrevious: a.diffFromPrevious,
         saveBaseline: a.saveBaseline,
         diffFromBaseline: a.diffFromBaseline,
         requiredNets: a.requiredNets,
         ignoreIsolated: a.ignoreIsolated,
+        verifySpec: a.verifySpec,
       }),
     true,
   );
@@ -183,9 +214,7 @@ if (app === 'keil') {
     width: z.number().int().positive(),
     height: z.number().int().positive(),
   });
-  const keyEnum = z.enum(
-    Object.keys(ui.PROTEUS_KEY_MAP) as [ui.ProteusKey, ...ui.ProteusKey[]],
-  );
+  const keyEnum = z.enum(Object.keys(ui.PROTEUS_KEY_MAP) as [ui.ProteusKey, ...ui.ProteusKey[]]);
   const orientationEnum = z.enum(['default', 'mirror_x', 'mirror_y', 'rotate_cw', 'rotate_ccw']);
   const probePointSchema = z.object({
     name: z.string().min(1).max(48),
@@ -237,11 +266,16 @@ if (app === 'keil') {
       logicDots: z.boolean().default(true),
       logicControls: z.boolean().default(false),
       slim: z.boolean().default(true),
+      compact: z.boolean().default(true),
+      verbose: z.boolean().default(false),
       probePoints: z.array(probePointSchema).max(32).optional(),
       captureMode: z.enum(['screen', 'window']).default('window'),
       returnImage: z.boolean().default(false),
     },
-    (a) => ui.scanCanvas(a),
+    async (a) => {
+      const scan = await ui.scanCanvas(a);
+      return a.compact && !a.verbose ? ui.compactScanResult(scan, a.pinTips === true) : scan;
+    },
     true,
   );
   tool(
@@ -577,6 +611,46 @@ if (app === 'keil') {
     (a) => proteus.placeComponents(a.snapshotId, a),
     true,
   );
+  tool(
+    'proteus_rename_terminal',
+    'Reliably rename 1..30 already-labeled DEFAULT terminals via Selection Mode double-click + Ctrl+A + Backspace + Unicode text + Enter (bypasses PAT no-op and UIA ComboBox set_value bugs).',
+    {
+      snapshotId: z.string().uuid(),
+      items: z
+        .array(
+          z.object({
+            x: z.number().int().nonnegative(),
+            y: z.number().int().nonnegative(),
+            label: z.string().min(1).max(64),
+          }),
+        )
+        .min(1)
+        .max(30),
+      settleMs: z.number().int().min(15).max(500).default(45),
+      verify: z.boolean().default(false),
+    },
+    (a) => proteus.renameTerminal(a.snapshotId, a.items, a),
+    true,
+  );
+  tool(
+    'proteus_place_ic_block',
+    'Catalog-backed IC block macro (v2.5): looks up 24 verified parts in data/ic-pinouts.json, enforces anti-overlap guard, places the IC, scans live pinTips, places/labels DEFAULT/GROUND/POWER terminals, reports model quirks (e.g. 74LS195 K), and optionally runs compact SDF audit.',
+    {
+      snapshotId: z.string().uuid(),
+      part: z.string().min(1).max(40),
+      x: z.number().int().nonnegative(),
+      y: z.number().int().nonnegative(),
+      orientation: orientationEnum.default('default'),
+      pins: z.record(z.string(), z.string()).optional(),
+      marginGrids: z.number().min(0).max(20).default(2),
+      forceOverlap: z.boolean().default(false),
+      pickIfMissing: z.boolean().default(true),
+      verify: z.boolean().default(false),
+      settleMs: z.number().int().min(15).max(500).default(35),
+    },
+    (a) => proteus.placeIcBlock(a.snapshotId, a),
+    true,
+  );
   const simStepSchema = z.object({
     name: z.string().min(1).max(80),
     actions: z
@@ -596,17 +670,18 @@ if (app === 'keil') {
       .max(30)
       .optional(),
     set: z.record(z.string(), z.union([z.literal(0), z.literal(1)])).optional(),
-    writeBus: z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()])).optional(),
+    writeBus: z
+      .record(z.string(), z.union([z.string(), z.number().int().nonnegative()]))
+      .optional(),
     pulse: z.union([z.string().min(1), z.array(z.string().min(1)).min(1).max(16)]).optional(),
     pulseMs: z.number().int().min(20).max(3000).optional(),
     waitMs: z.number().int().min(0).max(5000).default(150),
     expect: z
-      .record(
-        z.string(),
-        z.union([z.literal(0), z.literal(1), z.enum(['HIGH', 'LOW', 'HIZ'])]),
-      )
+      .record(z.string(), z.union([z.literal(0), z.literal(1), z.enum(['HIGH', 'LOW', 'HIZ'])]))
       .optional(),
-    expectBus: z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()])).optional(),
+    expectBus: z
+      .record(z.string(), z.union([z.string(), z.number().int().nonnegative()]))
+      .optional(),
     maxContention: z.number().int().min(0).max(50).default(0),
   });
   const testbenchMapSchema = z.object({
@@ -630,12 +705,14 @@ if (app === 'keil') {
   });
   tool(
     'proteus_sim_test',
-    'Zero-screenshot automated live simulation test runner (v2.2): supports testbenchMapPath/testbenchMap, idempotent set/writeBus, pulse (toggle vs state), hex/bin expectBus, contention-to-nearest-IC diagnosis, and legacy raw probes/actions.',
+    'Zero-screenshot automated live simulation test runner (v2.5): auto-closes QTool click-eaters, enforces PAT click-poison sandbox guard, supports testbenchMap/set/writeBus/pulse/expectBus, and defaults to compact=true (full details on FAIL).',
     {
       pid,
       snapshotId: z.string().uuid().optional(),
       ensureRunning: z.boolean().default(true),
       stopAfter: z.boolean().default(false),
+      compact: z.boolean().default(true),
+      verbose: z.boolean().default(false),
       probes: z.array(probePointSchema).min(1).max(32).optional(),
       testbenchMapPath: file.optional(),
       testbenchMap: testbenchMapSchema.optional(),
@@ -712,7 +789,9 @@ if (app === 'keil') {
       waypoints: z
         .array(
           z
-            .array(z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }))
+            .array(
+              z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() }),
+            )
             .max(6),
         )
         .max(16)
@@ -755,6 +834,7 @@ if (app === 'keil') {
         .max(12),
       settleMs: z.number().int().min(15).max(500).default(35),
       guardCanvasEdge: z.boolean().default(true),
+      style: z.string().max(40).default('2D GRAPHIC'),
     },
     (a) => proteus.drawGraphicsBox(a.snapshotId, a.boxes, a),
     true,
@@ -819,7 +899,7 @@ if (app === 'keil') {
   );
   tool(
     'proteus_truth_table',
-    'Run 1..32 named truth-table vectors against a testbenchMap (supports set, writeBus, pulse, expect, expectBus).',
+    'Run 1..32 named truth-table vectors against a testbenchMap (supports set, writeBus, pulse, expect, expectBus). Defaults to compact=true (full details on FAIL).',
     {
       pid,
       snapshotId: z.string().uuid().optional(),
@@ -829,6 +909,8 @@ if (app === 'keil') {
       vectors: z.array(simStepSchema).min(1).max(32),
       ensureRunning: z.boolean().default(true),
       stopAfter: z.boolean().default(false),
+      compact: z.boolean().default(true),
+      verbose: z.boolean().default(false),
     },
     (a) => proteus.truthTable(a),
     true,
@@ -989,10 +1071,12 @@ if (app === 'keil') {
   );
   tool(
     'proteus_pipeline',
-    'Zero-stutter continuous macro runner (v2.4): execute 1..25 sequential high-level macro/audit/sim/save steps in ONE uninterrupted MCP round-trip with shared Selection Mode caching, chaining pid and snapshotId fail-fast.',
+    'Zero-stutter continuous macro runner (v2.5): execute 1..60 sequential steps (including menu, keys, control, click, place_ic_block, rename_terminal, truth_table, close_tool_windows, scan_canvas, restart_project) in ONE round-trip. Defaults to compact=true.',
     {
       pid,
       snapshotId: z.string().uuid().optional(),
+      compact: z.boolean().default(true),
+      verbose: z.boolean().default(false),
       steps: z
         .array(
           z.object({
@@ -1004,6 +1088,8 @@ if (app === 'keil') {
               'delete_items',
               'place_terminals',
               'place_components',
+              'place_ic_block',
+              'rename_terminal',
               'label_wires',
               'pat_label',
               'wire_bus_pins',
@@ -1017,7 +1103,15 @@ if (app === 'keil') {
               'audit_circuit',
               'simulation',
               'sim_test',
+              'truth_table',
               'read_logs',
+              'close_tool_windows',
+              'scan_canvas',
+              'menu',
+              'keys',
+              'control',
+              'click',
+              'restart_project',
               'save_project',
               'wait',
             ]),
@@ -1025,9 +1119,23 @@ if (app === 'keil') {
           }),
         )
         .min(1)
-        .max(25),
+        .max(60),
     },
     (a) => proteus.pipeline(a),
+    true,
+  );
+  tool(
+    'proteus_run_plan',
+    'Execute up to 120 sequential steps from a local JSON plan file on one persistent helper session. Saves full JSON report under artifacts/ and returns a compact <=1.5KB summary by default.',
+    {
+      planPath: file,
+      pid,
+      snapshotId: z.string().uuid().optional(),
+      compact: z.boolean().default(true),
+      verbose: z.boolean().default(false),
+      maxSteps: z.number().int().min(1).max(120).optional(),
+    },
+    (a) => proteus.runPlan(a),
     true,
   );
   tool(
@@ -1115,17 +1223,19 @@ if (app === 'keil') {
   );
   tool(
     'proteus_read_logs',
-    'Read Proteus Simulation Log or any floating Qt QTool window (e.g. "Memory Contents - U7", "Watch Window") via EnumWindows + PrintWindow + built-in offline Windows OCR (~130ms, zero clipboard touch). Pass openSimLog=true.',
+    'Read Proteus Simulation Log or any floating Qt QTool window via EnumWindows + PrintWindow + built-in offline Windows OCR (~130ms). Auto-closes floating QTool windows by default (closeAfter=true) so they cannot eat canvas clicks.',
     {
       pid,
       openSimLog: z.boolean().default(false),
       titlePattern: z.string().max(128).optional(),
       saveImage: z.boolean().default(false),
+      closeAfter: z.boolean().default(true),
     },
     (a) =>
       proteus.logs(a.pid, a.openSimLog, {
         titlePattern: a.titlePattern,
         saveImage: a.saveImage,
+        closeAfter: a.closeAfter,
       }),
     true,
   );

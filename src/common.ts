@@ -107,10 +107,7 @@ export async function launch(exe: string, args: string[], cwd = ROOT) {
   if (process.platform === 'win32' && process.env.EDA_MCP_NO_WMI_LAUNCH !== '1') {
     try {
       const cmdLine = [quoteWinArg(exe), ...args.map(quoteWinArg)].join(' ');
-      const payload = Buffer.from(
-        JSON.stringify({ cmdLine, cwd }),
-        'utf8',
-      ).toString('base64');
+      const payload = Buffer.from(JSON.stringify({ cmdLine, cwd }), 'utf8').toString('base64');
       const psCmd =
         `$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}'))|ConvertFrom-Json;` +
         `$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$p.cmdLine;CurrentDirectory=$p.cwd};` +

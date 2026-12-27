@@ -53,13 +53,15 @@ public class DesktopNative {
     title.Clear();
     if (GetWindowText(h, title, title.Capacity) > 0) {
      string t = title.ToString();
-     if (System.Text.RegularExpressions.Regex.IsMatch(t, @" - Proteus\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
-     if (re.IsMatch(t) && !System.Text.RegularExpressions.Regex.IsMatch(t, @"^(No|\d+)\s+Messages?$")) {
-      RECT r;
-      if (!visibleOnly || (GetWindowRect(h, out r) && (r.Right - r.Left) >= 80 && (r.Bottom - r.Top) >= 40)) {
-       list.Add(h);
+     try {
+      if (System.Text.RegularExpressions.Regex.IsMatch(t, @" - Proteus\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
+      if (re.IsMatch(t) && !System.Text.RegularExpressions.Regex.IsMatch(t, @"^(No|\d+)\s+Messages?$")) {
+       RECT r;
+       if (!visibleOnly || (GetWindowRect(h, out r) && (r.Right - r.Left) >= 80 && (r.Bottom - r.Top) >= 40)) {
+        list.Add(h);
+       }
       }
-     }
+     } catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return true; }
     }
    }
    return true;
@@ -77,7 +79,7 @@ public class DesktopNative {
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern bool IsChild(IntPtr parent,IntPtr child);
  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
- [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder text,int size);
  delegate bool WindowVisitor(IntPtr h,IntPtr param);
  [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit,IntPtr param);
@@ -259,9 +261,19 @@ public class DesktopNative {
       int idx=rowOff+x*4;
       if(buf[idx+2]>=110 && buf[idx+2]<=155 && buf[idx+1]<=20 && buf[idx]<=20) {
        int ex=x;
-       while(ex<x1 && buf[rowOff+ex*4+2]>=110 && buf[rowOff+ex*4+2]<=155 && buf[rowOff+ex*4+1]<=20 && buf[rowOff+ex*4]<=20) ex++;
+       int gap=0;
+       while(ex<x1) {
+        int ei=rowOff+ex*4;
+        bool isRed=(buf[ei+2]>=110 && buf[ei+2]<=155 && buf[ei+1]<=20 && buf[ei]<=20);
+        if(isRed){ gap=0; ex++; }
+        else if(gap<8 && ex>x){ gap++; ex++; }
+        else break;
+       }
+       ex-=gap;
        int w=ex-x;
        if(w>=24 && w<=240) {
+        int redTop=0;
+        for(int tx=x;tx<ex;tx++){int ti=rowOff+tx*4; if(buf[ti+2]>=110 && buf[ti+2]<=155 && buf[ti+1]<=20 && buf[ti]<=20) redTop++;}
         int ey=y;
         while(ey<y1) {
          int li=ey*stride+x*4, ri=ey*stride+(ex-1)*4;
@@ -271,13 +283,58 @@ public class DesktopNative {
          ey++;
         }
         int h=ey-y;
-        if(h>=24 && h<=340) {
+        if(redTop*10>=w*7 && h>=24 && h<=340) {
          bool dup=false;
          foreach(var prev in rawBoxes) {
           if(Math.Abs(prev[0]-x)<=6 && Math.Abs(prev[1]-y)<=6 && Math.Abs(prev[2]-w)<=6 && Math.Abs(prev[3]-h)<=6) { dup=true; break; }
          }
          if(!dup && rawBoxes.Count<60) {
           rawBoxes.Add(new int[]{x,y,w,h});
+         }
+        }
+       }
+       x=ex+1;
+      } else x++;
+     }
+    }
+    // Fallback pass for ICs whose top edge is occluded by a black gridline: scan unbroken bottom edges upward.
+    for(int y=y1-1;y>=y0+24;y--) {
+     int rowOff=y*stride;
+     int x=x0;
+     while(x<x1-20) {
+      int idx=rowOff+x*4;
+      if(buf[idx+2]>=110 && buf[idx+2]<=155 && buf[idx+1]<=20 && buf[idx]<=20) {
+       int ex=x;
+       while(ex<x1 && buf[rowOff+ex*4+2]>=110 && buf[rowOff+ex*4+2]<=155 && buf[rowOff+ex*4+1]<=20 && buf[rowOff+ex*4]<=20) ex++;
+       int w=ex-x;
+       if(w>=24 && w<=240) {
+        int sy=y;
+        int blackLeft=0;
+        int blackRight=0;
+        while(sy>=y0) {
+         int li=sy*stride+x*4, ri=sy*stride+(ex-1)*4;
+         bool lRed=(buf[li+2]>=110 && buf[li+2]<=155 && buf[li+1]<=20 && buf[li]<=20);
+         bool rRed=(buf[ri+2]>=110 && buf[ri+2]<=155 && buf[ri+1]<=20 && buf[ri]<=20);
+         bool lBlk=(!lRed && x>x0 && buf[sy*stride+(x-1)*4+2]<=15 && buf[sy*stride+(x-1)*4+1]<=15 && buf[sy*stride+(x-1)*4]<=15);
+         bool rBlk=(!rRed && ex<x1 && buf[sy*stride+ex*4+2]<=15 && buf[sy*stride+ex*4+1]<=15 && buf[sy*stride+ex*4]<=15);
+         bool lOk=lRed||lBlk;
+         bool rOk=rRed||rBlk;
+         if(!lOk||!rOk) break;
+         if(lBlk) blackLeft++;
+         if(rBlk) blackRight++;
+         sy--;
+        }
+        int bxLeft=(blackLeft>0 && x>x0)?x-1:x;
+        int bw=w+(blackLeft>0?1:0)+(blackRight>0?1:0);
+        int topY=sy+1;
+        int h=y-topY+1;
+        if(h>=24 && h<=340 && (blackLeft*2<h || blackRight*2<h)) {
+         bool dup=false;
+         foreach(var prev in rawBoxes) {
+          if(Math.Abs(prev[0]-bxLeft)<=6 && Math.Abs(prev[1]-topY)<=6 && Math.Abs(prev[2]-bw)<=6 && Math.Abs(prev[3]-h)<=6) { dup=true; break; }
+         }
+         if(!dup && rawBoxes.Count<60) {
+          rawBoxes.Add(new int[]{bxLeft,topY,bw,h});
          }
         }
        }
@@ -1292,9 +1349,47 @@ try {
      }
     } catch {}
    }
-   $resObj=@{pid=$proc.Id;found=($null -ne $foundTitle);title=$foundTitle;source=$foundSource;ocr=$usedOcr;lines=@($lines);availableToolWindows=@($allToolTitles)}
+   $closedCount=0
+   $closedAfter=$false
+   if($r.closeAfter -and $winTargets.Count -gt 0){
+    $closedAfter=$true
+    foreach($wt in $winTargets){
+     try {
+      $wh=[IntPtr]$wt.hwnd
+      if($wh -ne [IntPtr]::Zero -and $wh -ne $h){
+       $cRes=[IntPtr]::Zero
+       [void][DesktopNative]::SendMessageTimeout($wh,16,[IntPtr]::Zero,$null,2,500,[ref]$cRes)
+       $closeWait=[Diagnostics.Stopwatch]::StartNew()
+       while($closeWait.ElapsedMilliseconds -lt 150 -and [DesktopNative]::IsWindowVisible($wh)){ Start-Sleep -Milliseconds 15 }
+       if([DesktopNative]::IsWindowVisible($wh)){ [void][DesktopNative]::ShowWindow($wh,0) }
+       $closedCount++
+      }
+     } catch {}
+    }
+   }
+   $resObj=@{pid=$proc.Id;found=($null -ne $foundTitle);title=$foundTitle;source=$foundSource;ocr=$usedOcr;lines=@($lines);availableToolWindows=@($allToolTitles);closedAfter=$closedAfter;closedCount=$closedCount}
    if($savedPath){$resObj.path=$savedPath}
    $resObj | ConvertTo-Json -Depth 4 -Compress
+  }
+  'close_tool_windows' {
+   $pat=if($r.titlePattern){[string]$r.titlePattern}else{'.'}
+   $hideFallback=if($null -ne $r.hideFallback){[bool]$r.hideFallback}else{$true}
+   $closedTitles=[Collections.Generic.List[string]]::new()
+   $remaining=[Collections.Generic.List[string]]::new()
+   foreach($th in @([DesktopNative]::FindToolWindows([uint32]$proc.Id,$pat,$true,$h))){
+    try {
+     $tb=[Text.StringBuilder]::new(256); [void][DesktopNative]::GetWindowText($th,$tb,256)
+     $tn=$tb.ToString()
+     if($th -eq $h -or !$tn -or $tn -match ' - Proteus\b|^PDS$|^Default IME$|^MSCTFIME UI$|^DDE Server Window$|^GDI\+ Window'){continue}
+     $cRes=[IntPtr]::Zero
+     [void][DesktopNative]::SendMessageTimeout($th,16,[IntPtr]::Zero,$null,2,500,[ref]$cRes)
+     $cw=[Diagnostics.Stopwatch]::StartNew()
+     while($cw.ElapsedMilliseconds -lt 150 -and [DesktopNative]::IsWindowVisible($th)){ Start-Sleep -Milliseconds 15 }
+     if([DesktopNative]::IsWindowVisible($th) -and $hideFallback){ [void][DesktopNative]::ShowWindow($th,0) }
+     if([DesktopNative]::IsWindowVisible($th)){ $remaining.Add($tn) } else { $closedTitles.Add($tn) }
+    } catch {}
+   }
+   @{pid=$proc.Id;closedCount=$closedTitles.Count;closedTitles=@($closedTitles);remainingVisible=@($remaining)} | ConvertTo-Json -Depth 4 -Compress
   }
   'keys' {[Windows.Forms.SendKeys]::SendWait([string]$r.keys); '{"inputSent":true,"verified":false}'}
   'text' {
@@ -1367,8 +1462,16 @@ try {
       break
      }
      Start-Sleep -Milliseconds 35
-     [Windows.Forms.SendKeys]::SendWait('{HOME}+{END}')
-     Start-Sleep -Milliseconds 15
+     $useClearAll=([bool]$r.clearAll) -or ([bool]$item.clearAll) -or ($dlgTitle -match 'Terminal|标号')
+     if($useClearAll){
+      [Windows.Forms.SendKeys]::SendWait('^a')
+      Start-Sleep -Milliseconds 15
+      [Windows.Forms.SendKeys]::SendWait('{BACKSPACE}')
+      Start-Sleep -Milliseconds 15
+     } else {
+      [Windows.Forms.SendKeys]::SendWait('{HOME}+{END}')
+      Start-Sleep -Milliseconds 15
+     }
      [DesktopNative]::SendUnicodeText([string]$item.label)
      Start-Sleep -Milliseconds 20
      [Windows.Forms.SendKeys]::SendWait('{ENTER}')

@@ -322,7 +322,9 @@ test('v2.4 multi-digit shorthand, zero-padded, descending, and mismatched range 
     nets.push(`ISO_D${i},1\nU1,IO,D${i}`);
   }
   nets.push(`ISO_PAD00,1\nU2,IO,Q00`, `ISO_PAD01,1\nU2,IO,Q01`);
-  const nl = parseSdf(`*PARTLIST,${parts.length}\n${parts.join('\n')}\n\n*NETLIST,${nets.length}\n${nets.join('\n\n')}\n`);
+  const nl = parseSdf(
+    `*PARTLIST,${parts.length}\n${parts.join('\n')}\n\n*NETLIST,${nets.length}\n${nets.join('\n\n')}\n`,
+  );
   const okRes = auditNetlist(nl, {
     compact: true,
     requiredNets: [{ ref: 'U2', nets: ['BUS0..15', 'BUS15..0'] }],

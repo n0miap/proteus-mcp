@@ -236,7 +236,10 @@ test('assertSafeCanvasPoint guards against auto-pan edges and normalizeExpectedL
     true,
   );
   assert.equal(
-    titleMatchesProject('ram_ai_exp_20261226-160000 - Proteus 8 Professional - Schematic Capture', 'ram'),
+    titleMatchesProject(
+      'ram_ai_exp_20261226-160000 - Proteus 8 Professional - Schematic Capture',
+      'ram',
+    ),
     false,
   );
   assert.equal(
@@ -333,10 +336,10 @@ test('captureCanvasAnchor and checkCanvasDrift detect uniform canvas shift', () 
 });
 
 test('pipeline rejects empty or oversized step arrays and supports wait step', async () => {
-  await assert.rejects(pipeline({ steps: [] }), /1\.\.25/);
+  await assert.rejects(pipeline({ steps: [] }), /1\.\.60/);
   await assert.rejects(
-    pipeline({ steps: Array.from({ length: 26 }, () => ({ tool: 'status' as const })) }),
-    /1\.\.25/,
+    pipeline({ steps: Array.from({ length: 61 }, () => ({ tool: 'status' as const })) }),
+    /1\.\.60/,
   );
   const waitRes = await pipeline({ steps: [{ tool: 'wait', args: { ms: 15 } }] });
   assert.equal(waitRes.ok, true);
@@ -360,7 +363,12 @@ test('pipeline rejects empty or oversized step arrays and supports wait step', a
   assert.equal(badSave.ok, false);
   assert.match(badSave.results[0].error, /boolean/);
   const badOpen = await pipeline({
-    steps: [{ tool: 'open_project', args: { file: path.join(testRoot, 'a.pdsprj'), closeExisting: 'false' } }],
+    steps: [
+      {
+        tool: 'open_project',
+        args: { file: path.join(testRoot, 'a.pdsprj'), closeExisting: 'false' },
+      },
+    ],
   });
   assert.equal(badOpen.ok, false);
   assert.match(badOpen.results[0].error, /boolean/);

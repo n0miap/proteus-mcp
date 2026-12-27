@@ -170,10 +170,13 @@ test('parseBusValue and formatBusValue handle hex, binary, decimal, and non-bina
   assert.deepEqual(parseBusValue(5, 4), [0, 1, 0, 1]);
   assert.throws(() => parseBusValue('0x100', 8), /out of range/);
   assert.throws(() => parseBusValue('0xZZ', 8), /Invalid/);
-  assert.deepEqual(
-    formatBusValue({ A3: 1, A2: 0, A1: 1, A0: 0 }, ['A3', 'A2', 'A1', 'A0']),
-    { valid: true, hex: '0xA', bin: '1010', dec: 10, bits: [1, 0, 1, 0] },
-  );
+  assert.deepEqual(formatBusValue({ A3: 1, A2: 0, A1: 1, A0: 0 }, ['A3', 'A2', 'A1', 'A0']), {
+    valid: true,
+    hex: '0xA',
+    bin: '1010',
+    dec: 10,
+    bits: [1, 0, 1, 0],
+  });
   const partial = formatBusValue({ A1: 1, A0: 'HIZ' }, ['A1', 'A0']);
   assert.equal(partial.valid, false);
   assert.equal(partial.hex, null);
