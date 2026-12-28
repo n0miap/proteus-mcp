@@ -318,13 +318,21 @@ test('v2.5 security & geometry regressions: pipeline allowlists, safe regex, ori
   assert.equal(badKeys.ok, false);
   assert.match(badKeys.results[0].error, /PROTEUS_KEY_MAP/);
 
-  const badRestart = await pipeline({
-    steps: [
-      { tool: 'restart_project', args: { file: 'C:\\Projects\\8bit-comp\\8bit computer.pdsprj' } },
-    ],
-  });
-  assert.equal(badRestart.ok, false);
-  assert.match(badRestart.results[0].error, /allowed|non-sandbox|sandbox/i);
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'proteus-restart-'));
+  const nonSandboxFile = path.join(tmpDir, 'real_project.pdsprj');
+  await fs.writeFile(nonSandboxFile, '', 'utf8');
+  config.allowedRoots.push(tmpDir);
+  try {
+    const badRestart = await pipeline({
+      steps: [{ tool: 'restart_project', args: { file: nonSandboxFile } }],
+    });
+    assert.equal(badRestart.ok, false);
+    assert.match(badRestart.results[0].error, /non-sandbox project/i);
+  } finally {
+    const idx = config.allowedRoots.indexOf(tmpDir);
+    if (idx !== -1) config.allowedRoots.splice(idx, 1);
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 
   // compileSafeRegex / filterInspection rejects invalid syntax & nested quantifiers
   assert.throws(() => compileSafeRegex('[unclosed', 'filter'), /Invalid filter regex/);
