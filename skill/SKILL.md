@@ -53,6 +53,11 @@ description: Automate Proteus 8 (8.17 English, 125% DPI, Windows) via proteus-mc
 3. **Proteus 8.17 Open-Space Wire Rule**: Wires ending in empty space cancel to 0 px. Always draw **pin-to-pin / terminal-to-pin / pin-to-existing-wire** (especially Op-Amp summing nodes!).
 4. **Analog Computer Essentials**: Default Op-Amp orientation (`+` top, `-` bottom), horizontal `GND` (`rotate_cw`) on `+IP`, symmetric vertical `+V`/`-V` (`mirror_y` on bottom), **add `R_comp = R_in` on BJT Op-Amps (`LM741`) in integrators** (see [references/analog-patterns.md](references/analog-patterns.md)).
 5. **Mandatory Verification Gate**: Stop sim before editing → run `proteus_audit_circuit` (check `isolatedByRef`, `orphanGtNets === 0`, exact net membership of every pin!) + zoomed per-box visual QA + `proteus_sim_test` / `read_meters` OCR check (`yellowContention === 0`).
+6. **Mandatory Schematic Decision Log (Nhật ký quyết định vẽ mạch)**: Whenever placing, wiring, or modifying a schematic (unless the user opts out), include a concise per-block **Design Decision Log** in your report so the user can quickly audit *why* each engineering/layout choice was made and correct any misconception:
+   - **Topology & Parts**: Why each IC/variant/passive value was chosen (e.g., SPICE-compatible `27C256` vs `2864`, `R_comp = R_in` on BJT op-amps, LED current-limiting / pull-up values).
+   - **Placement, Orientation & Power**: Why specific orientations (`default`/`rotate_cw`/`mirror_x`/`mirror_y`), pin-side layouts, and `POWER`/`GROUND` placements were selected.
+   - **Routing & Terminal Strategy**: Why direct wire vs chevron/spine vs `DEFAULT` label vs Blue Bus was chosen, wire draw order (open-space rule), and key `gridPitchPx`/offset assumptions.
+   - **Workarounds & Uncertainties**: Any retries, Proteus quirks applied (e.g., `74LS195` `K` pin), skipped/assumed pins, or borderline layout choices flagged for review.
 
 ## 4. Built-in Hotkeys & Firmware Handoff
 - Hotkeys: `P` pick | `A` PAT | `F5` center | `F6/F7/F8` zoom in/out/fit | `PgUp/PgDn` sheet | `G` grid | `W` WAR | `R` redraw | `E` find | `Ctrl+E` edit | `Ctrl+Z/Y/S` | `+`/`-` rotate | `Ctrl+M` mirror X | `F12` run sim.
