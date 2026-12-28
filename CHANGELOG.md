@@ -12,6 +12,7 @@ All notable changes to **`proteus-mcp`** are documented following [Keep a Change
 
 | Version | Tag / Commit | Date | `proteus_*` Tools (+Δ) | Tests (`node:test`) | Milestone / Cột mốc |
 | :--- | :---: | :---: | :---: | :---: | :--- |
+| **`v2.8.0`** | `v2.8.0` | 2026-12-28 | **51** (+0, 38 pipeline) | **98 / 98** | Hybrid shortcuts, `menuCommandCache`, 72-part unified Digital+Analog catalog, `ocr_rois`/`read_meters`, 9 blueprint templates & modular refs (`<100L` `SKILL.md`) |
 | **`v2.7.0`** | [`9ac567b` → `v2.7.0`](https://github.com/n0miap/proteus-mcp/releases/tag/v2.7.0) | 2026-12-28 | **51** (+2) | **90 / 90** | 300-DPI `export_graphics`, `calibrate_tb`, 64-probe Hi-Z sim, Hybrid Ref Layout Library, 7 Sheet 3 fixes & Sheet 3 Showcase |
 | **`v2.6.0`** | [`8a55d42`](https://github.com/n0miap/proteus-mcp/releases/tag/v2.6.0) | 2026-12-27 | **49** (+0) | 79 | Pixel-verified macros, Layout Craft Engine, pinout fixes, `customKeys` & SAP-1 RAM/ALU Showcase (Sheet 2 complete) |
 | **`v2.5.0`** | [`f6b4426`](https://github.com/n0miap/proteus-mcp/releases/tag/v2.5.0) | 2026-12-27 | **49** (+3) | 73 | 24-part IC pinout macro (`place_ic_block`), `rename_terminal`, 120-step `run_plan`, compact output & 6 core fixes (Sheet 1 complete) |
@@ -27,6 +28,23 @@ All notable changes to **`proteus-mcp`** are documented following [Keep a Change
 ---
 
 # English
+
+## [2.8.0] — 2026-12-28
+
+**Tools:** `51` `proteus_*` (`38` pipeline steps, +7 `keil_*`) | **Tests:** `90 → 98` (`98/98 PASS`)
+
+### Added
+- **Unified v2.8 Catalog (`data/ic-pinouts.json`, 72 live-verified parts)** combining Digital (`2864`/`2816`/`27C256`, `74LS/74HC`, `4017`) and Analog Computer ODE (`TL072/074/082/084`, `LM741`, `LM358/324`, `AD633`, `LM393/311`, `4066/4051`, passives, sources) with `aliases`, `domain`, `verified`, `powerPins`, `simModel`, `pinTipOffset`, and `normalize74Family()` (`74HC/HCT/ALS ↔ 74LS`). Retired unused `data/part-geometry.json`.
+- **Hybrid Shortcuts, `menuCommandCache` & `fastMode`** (`src/common.ts`, `src/proteus.ts`, `config.json`): optional `customKeys` for modes/orientations/exports/netlist with `ToolbarCache`/`WM_COMMAND` fallbacks and safe `getSettleMs` defaults (`fastMode: false`).
+- **In-RAM Analog Meter OCR (`ocr_rois` + `readMeters`)**: single-`PrintWindow` batch ROI OCR in `scripts/desktop.ps1` + `parseAnalogReading` (`V/mV/uV/kV/mA/uA/A` + OCR glitch cleanup).
+- **9 Deterministic Blueprint Templates (`src/templates.ts`)** + `planAnalogFeedbackLoop` + 3 new pipeline steps (`read_meters`, `verify_module`, `expand_template`) + CLI scripts (`scripts/gen-plan.mjs`, `scripts/probe-catalog.mjs`, `scripts/sync-skill.mjs`, `npm run plan/gen-plan/probe-parts/audit/sync-skill`).
+- **Modular Skill & 6 Focused References**: slimmed `skill/SKILL.md` (`<100` lines) + `analog-patterns.md` (with 3 cropped golden PNGs), `dialog-automation-ids.md`, `proteus-gotchas-quick.md`, `custom-keys-guide.md`, updated `proteus-ic-pinouts.md` & `layout-patterns.md`.
+
+### Fixed
+- `mirror_x`/`mirror_y` 1-click focus-loss parity drop in `placeTerminals`.
+- `computeTerminalLabelOffset` tight `9 px/grid` `DEFAULT` (`0.72`) and 4-side `POWER` stem offsets.
+- `placeComponents` offscreen `DEVICES` list auto-scroll guard (`{HOME}` + `{PGDN}`).
+- `exportNetlist` recovery when Proteus switches to `PARTITION ANALYSER ERRORS` tab.
 
 ## [2.7.0] — 2026-12-28
 
@@ -165,6 +183,20 @@ All notable changes to **`proteus-mcp`** are documented following [Keep a Change
 ---
 
 # Tiếng Việt
+
+## [2.8.0] — 2026-12-28
+
+**Số tool:** `51` `proteus_*` (`38` bước pipeline, +7 `keil_*`) | **Test:** `90 → 98` (`98/98 PASS`)
+
+### Thêm mới
+- **Catalog Hợp nhất v2.8 (`data/ic-pinouts.json`, 72 linh kiện kiểm chứng thật)** gồm cả Digital lẫn Analog Computer ODE, kèm `aliases`, `domain`, `verified`, `powerPins`, `simModel`, `pinTipOffset` và `normalize74Family()` (`74HC/HCT/ALS ↔ 74LS`). Xóa `data/part-geometry.json`.
+- **Hybrid Shortcuts, `menuCommandCache` & `fastMode`**: `customKeys` đầy đủ fallback sang `ToolbarCache`/`WM_COMMAND`, giữ nguyên `settleMs` mặc định an toàn (`fastMode: false`).
+- **Đọc đồng hồ Analog OCR trong RAM (`ocr_rois` + `readMeters`)** & `parseAnalogReading`.
+- **9 Blueprint Templates (`src/templates.ts`)**, `planAnalogFeedbackLoop`, 3 bước pipeline mới (`read_meters`, `verify_module`, `expand_template`), CLI `gen-plan` / `probe-parts` / `sync-skill` / `plan` / `audit`.
+- **Skill `<100` dòng & 6 tài liệu tham khảo tách rời** (`analog-patterns.md` kèm 3 ảnh mẫu crop, `dialog-automation-ids.md`, `proteus-gotchas-quick.md`, `custom-keys-guide.md`, cập nhật `proteus-ic-pinouts.md` & `layout-patterns.md`).
+
+### Sửa lỗi
+- Fix mất focus lệch pha 1 nhịp ở `placeTerminals` (`mirror_x`/`mirror_y`), offset nhãn `DEFAULT` ở `9 px/grid` & 4 hướng `POWER`, tự cuộn danh sách `DEVICES` khi `offscreen`, và phục hồi tab `PARTITION ANALYSER ERRORS` khi xuất SDF.
 
 ## [2.7.0] — 2026-12-28
 

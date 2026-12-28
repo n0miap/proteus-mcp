@@ -163,4 +163,25 @@ All 2-input gates (`74LS00`, `74LS02`, `74LS08`, `74LS32`, `74LS86`) share the s
 | **`LOGICPROBE`** | `LOGICPROBE` / `D0` | Displays `0` (blue), `1` (red), or `?` (`UNKNOWN`) on Hi-Z. Sample its **wire dot `20px` left (`x-20, y-6`)** to read true **`GRAY` (`HIZ`)**. |
 | **`DEFAULT`** | Terminal (`GT`) | **2-click State 0** when placing left-facing (`[click(interiorPickup), click(target)]`). Right-facing uses `mirror_x` + interior `pickupPoint`. **Must be labeled (`NET=...`)** or SDF leaves pins isolated. |
 | **`GROUND`** | Terminal (`PR`) | Connects to global `GND` (`CLASS=POWER`). |
-| **`POWER`** | Terminal (`PR`) | Connects to global `VCC/VDD` (`CLASS=POWER`). Always accept either `VCC/VDD`, `VCC`, or `POWER` in verifier scripts. |
+| **`POWER`** | Terminal (`PR`) | Connects to global `VCC/VDD` (`CLASS=POWER`), or signed dual-rail nets (`+12V`, `-12V`, `+15V`, `-15V`). |
+
+---
+
+## 7. v2.8 Extended Digital & Analog Computer Parts (Live-Verified SDF)
+
+Full machine-readable definitions live in **`data/ic-pinouts.json` v2.8.0 (72 verified parts)**. Highlights:
+
+| Domain | Part (Aliases) | `simModel` | Power Pins | Notable Proteus 8.17 Quirks |
+| :--- | :--- | :---: | :---: | :--- |
+| Digital | `2864` (`28C64`, `28C64A`) | `false` | hidden | Symbol-only (`No model specified`); tie `A8..A12 + ~CE` to horiz `GND`, `~WE` to `POWER`. |
+| Digital | `2816` (`28C16`) | `false` | hidden | Symbol-only (`No model specified`). |
+| Digital | `27C256` (`27256`) | `true` | hidden | Native ROM simulation model (loads HEX/BIN). |
+| Digital | `74LS47` / `74LS48` | `true` | hidden | `47` active-LOW → pair with `7SEG-COM-AN-GRN`; `48` active-HIGH → Common Cathode. |
+| Digital | `74LS244`, `273`, `373`, `374` | `true` | hidden | Also `74HC574` (alias `74LS574` — LS absent in 8.17!) and `74HC595` (alias `74LS595`). |
+| Digital | `74LS10/11/20/21/76/107/139/163/193/688`, `4017` | `true` | hidden | `74HC`/`74HCT`/`74ALS` auto-normalize to `74LS` via `normalize74Family()`. |
+| Analog | `TL074`, `TL072`, `TL082`, `TL084` | `true` | `explicit_dual` | JFET-input (`+IP` top, `-IP` bottom, `V+/V-` at `x_left+3g`); tie `+IP` straight to horiz `GND`. |
+| Analog | `LM741` (`741`, `UA741`) | `true` | `explicit_dual` | **BJT-input:** add `R_comp = R_in` (`10k`) between `+IP` and horiz `GND` in integrators! |
+| Analog | `LM358`, `LM324` | `false` | `explicit_single` | Symbol-only (`No model specified`); substitute `TL072`/`TL074` for SPICE sim. |
+| Analog | `AD633` (`AD633JN`) | `true` | `explicit_dual` | `W=(X1-X2)(Y1-Y2)/10V+Z`, `±15V`; use compact 0-bend Rule C layout. |
+| Mixed | `LM393`, `LM311`, `4066` (`CD4066`), `4051` (`CD4051`) | `true` | varies | All natively simulatable in Proteus 8.17. |
+| Passive/Src | `RES`, `CAP`, `SWITCH`, `DIODE`, `LED-RED`, `BC547`, `BC108`, `BATTERY`, `VSINE` | `true` | `none` | Horizontal `RES` spans `5g` lead-to-lead (`45px` at `9 px/grid`). |

@@ -12,12 +12,14 @@ import {
   run,
   ARTIFACTS,
   getCustomKey,
+  getSettleMs,
 } from './common.js';
 import {
   desktop,
   inspect,
   screenshot,
   scanCanvas,
+  ocrRois,
   statusBar,
   readSimLogWindow,
   closeToolWindows,
@@ -61,7 +63,9 @@ import {
   isWirePixelVerified,
   isHiZBusSpec,
   computeCalibrationOffset,
+  parseAnalogReading,
 } from './layout.js';
+import { expandTemplate } from './templates.js';
 import { pollState } from './poll.js';
 import { checkArtifact } from './keil.js';
 import type { Netlist, AuditNetlistOptions, AuditVerifySpec } from './netlist.js';
@@ -581,7 +585,12 @@ const patTouchedPids = new Set<number>();
 export function canAutoRecoverPat(file: string | undefined): boolean {
   return Boolean(file && isSandboxProject(file));
 }
-async function restartSandboxProject(targetFile: string, oldPid?: number, saveBefore = true) {
+export async function restartSandboxProject(
+  targetFile: string,
+  oldPid?: number,
+  saveBefore = true,
+) {
+  if (oldPid !== undefined) clearMenuCommandCache(oldPid);
   const safeFile = await allowed(targetFile);
   if (!canAutoRecoverPat(safeFile)) {
     throw new Error(`Refusing restart on non-sandbox project: ${safeFile}`);
@@ -682,6 +691,7 @@ export async function openProteus(file: string, opts: OpenProteusOptions = {}) {
   const alreadyOpen = existing.find((w) => titleMatchesProject(w.title, baseName));
   if (alreadyOpen) {
     projects.set(alreadyOpen.pid, file);
+    clearMenuCommandCache(alreadyOpen.pid);
     const focused = await desktop('focus', { pid: alreadyOpen.pid }).catch(() => null);
     return {
       file,
@@ -827,21 +837,31 @@ export function isSandboxProject(file: string): boolean {
 const pipelineSelectionMode = new Set<number>();
 async function ensureSelectionMode(pid: number) {
   if (pipelineSelectionMode.has(pid)) return;
-  await desktop('click_control', {
-    pid,
-    name: 'Selection Mode',
-    automationId: 'Item 4096',
-  });
-  if (pipelineModeTracking) pipelineSelectionMode.add(pid);
-}
-async function restoreSelectionMode(pid: number) {
-  pipelineSelectionMode.delete(pid);
-  try {
+  const selKey = getCustomKey('mode_selection');
+  if (selKey) {
+    await keys(selKey, pid);
+  } else {
     await desktop('click_control', {
       pid,
       name: 'Selection Mode',
       automationId: 'Item 4096',
     });
+  }
+  if (pipelineModeTracking) pipelineSelectionMode.add(pid);
+}
+async function restoreSelectionMode(pid: number) {
+  pipelineSelectionMode.delete(pid);
+  try {
+    const selKey = getCustomKey('mode_selection');
+    if (selKey) {
+      await keys(selKey, pid);
+    } else {
+      await desktop('click_control', {
+        pid,
+        name: 'Selection Mode',
+        automationId: 'Item 4096',
+      });
+    }
     if (pipelineModeTracking) pipelineSelectionMode.add(pid);
   } catch {
     // Keep cache cleared if restore failed
@@ -1207,11 +1227,16 @@ export async function labelWires(
   const s = snapshotTarget(snapshotId);
   noDialog(await inspect(s.pid, 'dialogs'));
   pipelineSelectionMode.delete(s.pid);
-  await desktop('click_control', {
-    pid: s.pid,
-    name: 'Wire Label Mode',
-    automationId: 'Item 4099',
-  });
+  const labelModeKey = getCustomKey('mode_wire_label');
+  if (labelModeKey) {
+    await keys(labelModeKey, s.pid);
+  } else {
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Wire Label Mode',
+      automationId: 'Item 4099',
+    });
+  }
   try {
     return await labelPoints(
       snapshotId,
@@ -1226,6 +1251,12 @@ export async function labelWires(
 
 export { parseSdf, auditNetlist } from './netlist.js';
 import { parseSdf, auditNetlist, exportMenu, verifyConnections } from './netlist.js';
+const menuCommandCache = new Map<number, { exportNetlist?: number; ts: number }>();
+export function clearMenuCommandCache(pid?: number) {
+  if (pid === undefined) menuCommandCache.clear();
+  else menuCommandCache.delete(pid);
+}
+
 export async function exportNetlist(pid?: number, output?: string) {
   // Export to a unique staging file so a stale existing file cannot pass validation.
   const sdfPath = path.join(ARTIFACTS, `netlist-${id()}.SDF`);
@@ -1244,8 +1275,58 @@ export async function exportNetlist(pid?: number, output?: string) {
   const initial = await inspect(pid, 'dialogs');
   noDialog(initial);
   pid = initial.pid;
-  const selected = exportMenu(await menus(pid));
-  await desktop('menu', { pid, command: selected.command });
+  const openExportDialog = async () => {
+    const isExportDialogOpen = (s: Inspection) =>
+      s.controls.some(
+        (c) =>
+          c.type === 'ControlType.Window' &&
+          c.enabled &&
+          /netlist|网表|网络表|export|导出/i.test(c.name),
+      );
+    const netlistKey = getCustomKey('netlist_compiler');
+    if (netlistKey) {
+      await keys(netlistKey, pid!);
+      const opened = await pollState(() => inspect(pid, 'dialogs'), isExportDialogOpen, 2000, 100);
+      if (opened.matched) return;
+    }
+    const cached = menuCommandCache.get(pid!)?.exportNetlist;
+    if (cached !== undefined) {
+      try {
+        await desktop('menu', { pid, command: cached });
+        const opened = await pollState(
+          () => inspect(pid, 'dialogs'),
+          isExportDialogOpen,
+          1500,
+          100,
+        );
+        if (opened.matched) return;
+        clearMenuCommandCache(pid);
+      } catch {
+        clearMenuCommandCache(pid);
+      }
+    }
+    let selected;
+    try {
+      selected = exportMenu(await menus(pid));
+    } catch (err) {
+      // Recover only when Proteus actually switched to a non-schematic error/log tab
+      const curTitle = (await inspect(pid, 'dialogs').catch(() => null))?.title ?? '';
+      if (/PARTITION ANALYSER|ERROR|Simulation Log/i.test(curTitle)) {
+        await ensureSelectionMode(pid!).catch(() => {});
+        await keys('^w', pid!).catch(() => {});
+        await delay(120);
+        selected = exportMenu(await menus(pid));
+      }
+      if (!selected) throw err;
+    }
+    menuCommandCache.set(pid!, {
+      ...(menuCommandCache.get(pid!) ?? {}),
+      exportNetlist: selected.command,
+      ts: Date.now(),
+    });
+    await desktop('menu', { pid, command: selected.command });
+  };
+  await openExportDialog();
   async function control(automationId: string, value?: string, expectedExportPath?: string) {
     // Keep the dialog check and the action in a single helper request. Never retry input.
     const r = await desktop(value === undefined ? 'invoke' : 'set_value', {
@@ -2000,9 +2081,19 @@ export type PlaceTerminalsOptions = {
 export function computeTerminalLabelOffset(
   orientation: Orientation,
   gridPitchPx = 12,
+  terminalType: 'DEFAULT' | 'INPUT' | 'OUTPUT' | 'BIDIR' | 'POWER' | 'GROUND' | 'BUS' = 'DEFAULT',
 ): { dx: number; dy: number } {
-  // Calibrated rim offset across zooms: 12 * 0.79 = 9.48 -> 9, 13.5 * 0.79 = 10.67 -> 11
-  const dist = Math.max(4, Math.round(gridPitchPx * 0.79));
+  // Calibrated rim offset across zooms: 12 * 0.79 = 9.48 -> 9, 13.5 * 0.79 = 10.67 -> 11.
+  // At tight 9..10 px/grid zooms, 0.72 hits circle center more reliably than 0.79.
+  const ratio = terminalType === 'DEFAULT' && gridPitchPx >= 8 && gridPitchPx <= 10 ? 0.72 : 0.79;
+  const dist = Math.max(4, Math.round(gridPitchPx * ratio));
+  if (terminalType === 'POWER') {
+    if (orientation === 'default') return { dx: 0, dy: -dist };
+    if (orientation === 'mirror_y') return { dx: 0, dy: dist };
+    if (orientation === 'rotate_ccw') return { dx: -dist, dy: 0 };
+    if (orientation === 'rotate_cw') return { dx: dist, dy: 0 };
+    return { dx: 0, dy: -dist };
+  }
   if (orientation === 'mirror_x') return { dx: dist, dy: 0 };
   if (orientation === 'default') return { dx: -dist, dy: 0 };
   if (orientation === 'rotate_cw') return { dx: 0, dy: dist };
@@ -2052,6 +2143,7 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
   const { dx: defOffX, dy: defOffY } = computeTerminalLabelOffset(
     orientation,
     opts.gridPitchPx ?? 12,
+    terminalType,
   );
   if (guardEdge) {
     if (pickup) assertSafeCanvasPoint(pickup.x, pickup.y, s.bounds);
@@ -2112,10 +2204,28 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
         await delay(80);
       }
       const settleMs = Math.max(80, opts.settleMs ?? 80);
+      const needsMirrorFocus =
+        orientationApplied &&
+        (orientation === 'mirror_x' || orientation === 'mirror_y') &&
+        items.length > 0;
       const chunkSize = 12;
       for (let start = 0; start < items.length; start += chunkSize) {
         const slice = items.slice(start, start + chunkSize);
         const actions: BatchAction[] = [];
+        let focusPrefix = 0;
+        if (needsMirrorFocus && start === 0) {
+          // Clicking X-Mirror / Y-Mirror toolbar toggle steals focus from canvas;
+          // consume the first focus-restore click at a point DISTINCT from `pre`
+          // (>= 28px apart so Windows cannot coalesce it into a double-click)
+          // so item #0 isn't shifted by 1 phase.
+          const basePre =
+            pickup ?? previewClickPoint(slice[0].x, slice[0].y, s.bounds, opts.gridPitchPx ?? 12);
+          const fY = basePre.y >= 200 ? basePre.y - 36 : basePre.y + 36;
+          const fPt = { x: basePre.x, y: fY };
+          actions.push({ kind: 'click', x: fPt.x, y: fPt.y, button: 'left', double: false });
+          actions.push({ kind: 'wait', ms: 180 });
+          focusPrefix = 2;
+        }
         for (const it of slice) {
           const pre = pickup ?? previewClickPoint(it.x, it.y, s.bounds, opts.gridPitchPx ?? 12);
           actions.push({ kind: 'click', x: pre.x, y: pre.y, button: 'left', double: false });
@@ -2123,9 +2233,10 @@ export async function placeTerminals(snapshotId: string, opts: PlaceTerminalsOpt
           actions.push({ kind: 'click', x: it.x, y: it.y, button: 'left', double: false });
         }
         const res = await batch(snapshotId, actions, settleMs, false, { returnImage: false });
-        passPlaced += Math.floor((res.completed ?? 0) / 3);
+        const itemCompleted = Math.max(0, (res.completed ?? 0) - focusPrefix);
+        passPlaced += Math.floor(itemCompleted / 3);
         if (res.partial) {
-          passFailedAt = start + Math.floor((res.completed ?? 0) / 3);
+          passFailedAt = start + Math.floor(itemCompleted / 3);
           passFailure = res.failure;
           break;
         }
@@ -2324,41 +2435,85 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
   }
   noDialog(await inspect(s.pid, 'dialogs'));
   pipelineSelectionMode.delete(s.pid);
-  await desktop('click_control', {
-    pid: s.pid,
-    name: 'Component Mode',
-    automationId: 'Item 4097',
-  });
-  await delay(100);
-  const devList = deviceItems(await inspect(s.pid, 'devices'));
+  const compModeKey = getCustomKey('mode_component');
+  if (compModeKey) {
+    await keys(compModeKey, s.pid);
+  } else {
+    await desktop('click_control', {
+      pid: s.pid,
+      name: 'Component Mode',
+      automationId: 'Item 4097',
+    });
+  }
+  await delay(getSettleMs(100));
+  let devInspect = await inspect(s.pid, 'devices');
+  let devList = deviceItems(devInspect);
+  const wantLower = opts.device.toLowerCase();
+  const findRawDevice = (ins: Inspection) =>
+    ins.controls.find(
+      (c) => c.type === 'ControlType.ListItem' && c.enabled && c.name.toLowerCase() === wantLower,
+    );
   let picked = false;
-  if (!devList.some((d) => d.name.toLowerCase() === opts.device.toLowerCase())) {
-    if (opts.autoPick === false) {
+  if (!devList.some((d) => d.name.toLowerCase() === wantLower)) {
+    const rawOffscreen = findRawDevice(devInspect);
+    if (rawOffscreen?.offscreen) {
+      // Scroll DEVICES list to bring offscreen item into view before clicking
+      if (devList.length > 0) {
+        const listPt = devList[Math.floor(devList.length / 2)];
+        await desktop('click', {
+          pid: s.pid,
+          x: listPt.x,
+          y: listPt.y,
+          button: 'left',
+          double: false,
+        }).catch(() => {});
+        await keys('{HOME}', s.pid).catch(() => {});
+        await delay(getSettleMs(60));
+        for (let step = 0; step < 6; step++) {
+          devInspect = await inspect(s.pid, 'devices');
+          devList = deviceItems(devInspect);
+          if (devList.some((d) => d.name.toLowerCase() === wantLower)) break;
+          await keys('{PGDN}', s.pid).catch(() => {});
+          await delay(getSettleMs(70));
+        }
+      }
+      if (!devList.some((d) => d.name.toLowerCase() === wantLower)) {
+        throw new Error(
+          `Device "${opts.device}" is present in DEVICES list but offscreen; scroll the list into view first`,
+        );
+      }
+    } else if (opts.autoPick === false) {
       throw new Error(`Device "${opts.device}" is not in DEVICES list and autoPick=false`);
+    } else {
+      const pickRes = await pickDevices(s.pid, [opts.device]);
+      if (!pickRes.verified) {
+        throw new Error(
+          (pickRes as any).error || `Failed to pick device "${opts.device}" in Proteus`,
+        );
+      }
+      picked = true;
     }
-    const pickRes = await pickDevices(s.pid, [opts.device]);
-    if (!pickRes.verified) {
-      throw new Error(
-        (pickRes as any).error || `Failed to pick device "${opts.device}" in Proteus`,
-      );
-    }
-    picked = true;
   }
   await desktop('click_control', {
     pid: s.pid,
     name: opts.device,
     type: 'ControlType.ListItem',
   });
-  await delay(120);
+  await delay(getSettleMs(120));
   let orientationApplied = false;
   let placed = 0;
   let failedAt = -1;
   let failure: string | undefined;
   try {
     if (orientation !== 'default') {
-      await desktop('click_control', { pid: s.pid, ...ORIENTATION_CONTROLS[orientation].apply });
+      const oriKey = getCustomKey(orientation);
+      if (oriKey) {
+        await keys(oriKey, s.pid);
+      } else {
+        await desktop('click_control', { pid: s.pid, ...ORIENTATION_CONTROLS[orientation].apply });
+      }
       orientationApplied = true;
-      await delay(60);
+      await delay(getSettleMs(60));
     }
     const settleMs = Math.max(80, opts.settleMs ?? 80);
     const chunkSize = 12;
@@ -2572,6 +2727,11 @@ export async function placeIcBlock(
         const ori = choosePowerGroundOrientation(m.side, 'POWER');
         const list = pwrByOri.get(ori) ?? [];
         list.push({ x: m.x, y: m.y });
+        pwrByOri.set(ori, list);
+      } else if (/^[+-]\d+(?:\.\d+)?V$/i.test(upper) || upper === 'VEE' || upper === 'VSS') {
+        const ori = choosePowerGroundOrientation(m.side, 'POWER');
+        const list = pwrByOri.get(ori) ?? [];
+        list.push({ x: m.x, y: m.y, label: netVal });
         pwrByOri.set(ori, list);
       } else if (m.side === 'right') {
         const tx = m.x + stubPx;
@@ -4870,6 +5030,66 @@ export async function patLabel(
   };
 }
 
+export type ReadMeterSpec = {
+  name: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  expected?: number;
+  tolerance?: number;
+  unit?: string;
+};
+
+export async function readMeters(opts: {
+  pid?: number;
+  snapshotId?: string;
+  meters: ReadMeterSpec[];
+}) {
+  if (!Array.isArray(opts.meters) || opts.meters.length === 0 || opts.meters.length > 32) {
+    throw new Error('Expected 1..32 meters for readMeters');
+  }
+  const targetPid = opts.pid ?? (opts.snapshotId ? snapshotTarget(opts.snapshotId).pid : undefined);
+  const rois = opts.meters.map((m) => ({
+    name: m.name,
+    x: Math.round(m.x),
+    y: Math.round(m.y),
+    width: Math.round(m.width ?? 90),
+    height: Math.round(m.height ?? 32),
+  }));
+  const ocrRes = await ocrRois(targetPid, rois);
+  let allPassed = true;
+  const readings = opts.meters.map((m, idx) => {
+    const raw = ocrRes.results[idx]?.text ?? '';
+    const parsed = parseAnalogReading(raw);
+    let pass: boolean | undefined;
+    if (m.expected !== undefined) {
+      const tol = m.tolerance ?? Math.max(0.05, Math.abs(m.expected) * 0.05);
+      pass =
+        parsed.valid && parsed.value !== undefined && Math.abs(parsed.value - m.expected) <= tol;
+      if (!pass) allPassed = false;
+    } else if (!parsed.valid) {
+      allPassed = false;
+    }
+    return {
+      name: m.name,
+      raw,
+      normalized: parsed.normalized,
+      valid: parsed.valid,
+      ...(parsed.value !== undefined ? { value: parsed.value } : {}),
+      ...(m.unit || parsed.unit ? { unit: m.unit ?? parsed.unit } : {}),
+      ...(m.expected !== undefined ? { expected: m.expected, pass } : {}),
+    };
+  });
+  return {
+    ok: allPassed,
+    verified: allPassed,
+    pid: ocrRes.pid,
+    allPassed,
+    readings,
+  };
+}
+
 export type PipelineStep = {
   tool:
     | 'open_project'
@@ -4896,6 +5116,9 @@ export type PipelineStep = {
     | 'sim_test'
     | 'truth_table'
     | 'read_logs'
+    | 'read_meters'
+    | 'verify_module'
+    | 'expand_template'
     | 'close_tool_windows'
     | 'scan_canvas'
     | 'menu'
@@ -4955,6 +5178,26 @@ export function summarizePipelineStep(toolName: string, res: any) {
         errors: res.errorCount,
         warnings: res.warningCount,
         closedCount: res.closedCount,
+      };
+    case 'read_meters':
+      return {
+        ok: res.ok,
+        allPassed: res.allPassed,
+        count: res.readings?.length ?? 0,
+      };
+    case 'verify_module':
+      return {
+        ok: res.ok,
+        auditOk: res.audit?.ok,
+        ...(res.sim ? { simPassed: res.sim.passed } : {}),
+        ...(res.meters ? { metersPassed: res.meters.allPassed } : {}),
+      };
+    case 'expand_template':
+      return {
+        template: res.template,
+        completed: res.completed,
+        total: res.total,
+        ok: res.ok,
       };
     case 'draw_box':
       return {
@@ -5217,6 +5460,84 @@ async function runPipelineSteps(
           case 'calibrate_tb':
             res = await calibrateTestbench(a);
             break;
+          case 'read_meters':
+            res = await readMeters({
+              pid: a.pid ?? curPid,
+              snapshotId: a.snapshotId ?? curSnapshotId,
+              meters: a.meters,
+            });
+            break;
+          case 'verify_module': {
+            const audit = await auditCircuit(a.pid ?? curPid, {
+              focusRefs: a.focusRefs,
+              compact: true,
+              requiredNets: a.requiredNets,
+              ignoreIsolated: a.ignoreIsolated,
+              verifySpec: a.verifySpec,
+            });
+            let ok = Boolean(audit.ok);
+            let sim: any;
+            let metersRes: any;
+            const targetPid = a.pid ?? curPid;
+            if (ok && a.testbenchMapPath && Array.isArray(a.vectors) && a.vectors.length > 0) {
+              await calibrateTestbench({
+                pid: targetPid,
+                testbenchMapPath: a.testbenchMapPath,
+                save: false,
+                compact: true,
+              });
+              sim = await truthTable({
+                pid: targetPid,
+                testbenchMapPath: a.testbenchMapPath,
+                vectors: a.vectors,
+                ensureRunning: true,
+                stopAfter: a.stopAfter === true,
+                compact: true,
+              });
+              if (!sim.passed) ok = false;
+            }
+            if (ok && Array.isArray(a.meters) && a.meters.length > 0) {
+              metersRes = await readMeters({
+                pid: targetPid,
+                meters: a.meters,
+              });
+              if (!metersRes.allPassed) ok = false;
+            }
+            res = {
+              ok,
+              verified: ok,
+              pid: targetPid,
+              audit,
+              ...(sim ? { sim } : {}),
+              ...(metersRes ? { meters: metersRes } : {}),
+            };
+            break;
+          }
+          case 'expand_template': {
+            if (typeof a.template !== 'string' || !a.template.trim()) {
+              throw new Error('pipeline expand_template requires a template name');
+            }
+            const expanded = expandTemplate(a.template, a.params ?? {});
+            if (expanded.some((st) => st.tool === 'expand_template')) {
+              throw new Error('Nested expand_template calls are not allowed');
+            }
+            const sub = await runPipelineSteps(
+              {
+                pid: a.pid ?? curPid,
+                snapshotId: a.snapshotId ?? curSnapshotId,
+                steps: expanded,
+                compact: useCompact,
+                verbose: opts.verbose,
+              },
+              Math.max(maxSteps, expanded.length),
+            );
+            res = {
+              ...sub,
+              template: a.template,
+              verified: sub.ok,
+            };
+            break;
+          }
           case 'wait': {
             const rawMs = a.ms === undefined ? 100 : Number(a.ms);
             if (!Number.isFinite(rawMs)) {
@@ -5539,7 +5860,26 @@ export async function exportGraphics(opts: ExportGraphicsOptions) {
   };
 
   try {
-    await desktop('menu', { pid: targetPid, command: menuCmd });
+    const exportKeyName =
+      format === 'bitmap' ? 'export_bitmap' : format === 'svg' ? 'export_svg' : 'export_pdf';
+    const exportKey = getCustomKey(exportKeyName);
+    let openedViaKey = false;
+    if (exportKey) {
+      await keys(exportKey, targetPid);
+      const keyDlg = await pollState(
+        () => inspect(targetPid, 'dialogs'),
+        (s) =>
+          s.controls.some(
+            (c) => c.type === 'ControlType.Window' && c.enabled && /Export/i.test(c.name),
+          ),
+        2000,
+        100,
+      );
+      openedViaKey = keyDlg.matched;
+    }
+    if (!openedViaKey) {
+      await desktop('menu', { pid: targetPid, command: menuCmd });
+    }
     const dlgOpen = await pollState(
       () => inspect(targetPid, 'dialogs'),
       (s) =>

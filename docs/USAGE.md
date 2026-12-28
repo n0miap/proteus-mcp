@@ -23,6 +23,14 @@ All file paths must be absolute and inside `config.json -> allowedRoots`.
 3. Re-run with `preview: false` and a fresh `snapshotId`.
 4. Verify with `proteus_verify_connections` or `proteus_wire_verified`.
 
+## v2.8 CLI Shortcuts & Macros
+- `npm run gen-plan -- --list` — list all 9 Digital + Analog blueprints.
+- `npm run gen-plan -- --template opampIntegrator --args '{"originX":300,"originY":200,"gridPitchPx":12,"part":"LM741"}' --out plan.json`
+- `npm run plan -- plan.json` — run up to 120 steps (`read_meters`, `verify_module`, `expand_template` supported).
+- `npm run probe-parts -- --parts TL074,AD633,2864 --sandbox C:/Projects/proteus-mcp/refs/sandbox.pdsprj`
+- `npm run sync-skill -- --check` — verify `skill/` matches `~/.gemini/config/skills/proteus-automation/`.
+- `config.json`: supports optional `"fastMode": false` and `"customKeys": {}` (see `skill/references/custom-keys-guide.md`).
+
 ## Proteus 8.17 Notes
 - `Tool -> Netlist Compiler` (`automationId`: `513`=File(s), `1025`=Logical, `1`=OK, `1148`=filename).
 - Save dialog caption in 8.17 contains the upstream typo `Complile Netlist`.

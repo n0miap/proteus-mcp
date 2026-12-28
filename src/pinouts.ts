@@ -14,13 +14,25 @@ export type PinDef = {
   bubble?: boolean;
 };
 
+export type PartDomain = 'digital' | 'analog' | 'mixed' | 'passive' | 'power' | 'instrument';
+export type PowerPinStyle = 'hidden' | 'explicit_single' | 'explicit_dual' | 'none';
+
 export type IcPinout = {
   part: string;
+  aliases?: string[];
+  domain?: PartDomain;
   category: string;
   package: string;
+  verified?: boolean;
+  powerPins?: PowerPinStyle;
+  simModel?: boolean;
   boxW: number;
   boxH: number;
   pinLeadGrids: number;
+  pinTipOffset?: { dxGrids?: number; dyGrids?: number };
+  defaultOrientation?: 'default' | 'mirror_x' | 'mirror_y' | 'rotate_cw' | 'rotate_ccw';
+  defaultProps?: Record<string, string>;
+  multiUnit?: { count: number; subUnits: string[] };
   minPitchX: number;
   minPitchY: number;
   sdfPins: string[];
@@ -69,9 +81,40 @@ export function listPinoutParts(): string[] {
   return loadPinouts().parts.map((p) => p.part);
 }
 
+export function listPinoutsByDomain(domain: PartDomain): IcPinout[] {
+  return loadPinouts().parts.filter((p) => (p.domain ?? 'digital') === domain);
+}
+
+/**
+ * Normalize interchangeable 74xx logic families (74HC/74HCT/74ALS/74F/74S/74AC/74ACT -> 74LS)
+ * so catalog lookups match across equivalent pinouts without duplicating entries.
+ */
+export function normalize74Family(part: string): string {
+  return part
+    .trim()
+    .toUpperCase()
+    .replace(/^74(?:HCT|HC|ALS|ACT|AC|AS|LS|F|S)(\d+[A-Z]*)$/, '74LS$1');
+}
+
 export function getPinout(part: string): IcPinout | undefined {
   const key = part.trim().toUpperCase();
-  return loadPinouts().parts.find((p) => p.part.toUpperCase() === key);
+  const parts = loadPinouts().parts;
+  // 1. Exact part match
+  const exact = parts.find((p) => p.part.toUpperCase() === key);
+  if (exact) return exact;
+  // 2. Exact alias match
+  const byAlias = parts.find((p) => p.aliases?.some((a) => a.toUpperCase() === key));
+  if (byAlias) return byAlias;
+  // 3. Normalized 74xx family equivalence (74HC <-> 74LS <-> 74HCT <-> 74ALS)
+  const normKey = normalize74Family(key);
+  if (normKey !== key || /^74LS\d+/i.test(key)) {
+    return parts.find(
+      (p) =>
+        normalize74Family(p.part) === normKey ||
+        Boolean(p.aliases?.some((a) => normalize74Family(a) === normKey)),
+    );
+  }
+  return undefined;
 }
 
 export function transformSide(
@@ -268,18 +311,20 @@ export function matchPinsToTips(
     }
     let compX = icBox.x;
     let compY = icBox.y;
+    const tipDx = Math.round((pinout.pinTipOffset?.dxGrids ?? 0) * gridPitchPx);
+    const tipDy = Math.round((pinout.pinTipOffset?.dyGrids ?? 0) * gridPitchPx);
     if (side === 'left') {
-      compX = icBox.x - leadPx;
-      compY = Math.round(icBox.y + y1 * gridPitchPx);
+      compX = icBox.x - leadPx + tipDx;
+      compY = Math.round(icBox.y + y1 * gridPitchPx) + tipDy;
     } else if (side === 'right') {
-      compX = icBox.x + icBox.width + leadPx;
-      compY = Math.round(icBox.y + y1 * gridPitchPx);
+      compX = icBox.x + icBox.width + leadPx + tipDx;
+      compY = Math.round(icBox.y + y1 * gridPitchPx) + tipDy;
     } else if (side === 'top') {
-      compX = Math.round(icBox.x + x1 * gridPitchPx);
-      compY = icBox.y - leadPx;
+      compX = Math.round(icBox.x + x1 * gridPitchPx) + tipDx;
+      compY = icBox.y - leadPx + tipDy;
     } else {
-      compX = Math.round(icBox.x + x1 * gridPitchPx);
-      compY = icBox.y + icBox.height + leadPx;
+      compX = Math.round(icBox.x + x1 * gridPitchPx) + tipDx;
+      compY = icBox.y + icBox.height + leadPx + tipDy;
     }
     const sideTips = icBox.pins?.[side] ?? [];
     let best: PinTipPoint | undefined;

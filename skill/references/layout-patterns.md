@@ -84,3 +84,16 @@ U14 Q0 ────┘ │ │ │
   - Align all left-side terminals (`CLK_REG`, `~en`, `CLR_REG`, horizontal `GROUND`) on **one clean vertical column**.
   - For cross-module branch enables (`EN_ADD`, `EN_LOGIC`, `EN_SHIFT`), use short labeled `DEFAULT` terminals + dedicated Test Bench probes instead of long vertical wires crossing framed modules.
   - Enclose every zone inside hollow **`2D GRAPHIC`** frames (`proteus_draw_box` default) with `>= 2g` padding around labels and titles placed cleanly above the top border.
+
+---
+
+## Pattern 6 — Compact Centralized Test Bench Panel & Hi-Z Dot Sampling
+- Position the Test Bench Panel **compactly directly above the main schematic** inside hollow `2D GRAPHIC` `INPUTS` / `OUTPUTS` frames.
+- Use native Active-LOW `LOGICTOGGLE` (`Initial State = High`) for momentary pulses (`~WE`, `~MW`, `MAN_CLK`, `RESET`) and `LOGICSTATE` for latched enables.
+- Sample `LOGICPROBE` Hi-Z dots **`20px` left (`x - 20, y - 6`)** so `?` bodies read true `GRAY` (`HIZ`).
+
+---
+
+## Pattern 7 — `6264`/`2864` Memory Block & Anti-Double-Wire Rule (Rule D)
+- Tie unused upper address bits (`A8..A12`) + `~CE` onto **one clean horizontal `GROUND` (`rotate_cw`) tie bar**; tie `~WE` to horizontal `POWER` (`rotate_ccw`) for read-only ROMs (`2864`, `2816`, `27C256`).
+- **Never draw `connect_bus` over an existing pin stub** (causes ugly `1g` rectangular boxes/U-loops in Proteus WAR). Always cross-check final SDF nets + zoomed per-box crops before declaring complete.

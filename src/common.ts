@@ -13,11 +13,19 @@ export const config = JSON.parse(
   allowedRoots: string[];
   buildTimeoutMs: number;
   desktopTimeoutMs: number;
+  fastMode?: boolean;
   customKeys?: Record<string, string>;
 };
 export function getCustomKey(name: string): string | undefined {
   const val = config.customKeys?.[name];
   return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+}
+export function isFastMode(): boolean {
+  return Boolean(config.fastMode);
+}
+export function getSettleMs(defaultMs: number, minMs = 15): number {
+  if (!isFastMode()) return defaultMs;
+  return Math.max(minMs, Math.round(defaultMs * 0.65));
 }
 await fs.mkdir(ARTIFACTS, { recursive: true });
 export async function allowed(file: string): Promise<string> {

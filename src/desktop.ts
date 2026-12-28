@@ -296,6 +296,28 @@ export async function screenshot(
   void pruneOldArtifacts();
   return { ...r, snapshotId, returnImage };
 }
+export type OcrRoiSpec = {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+export type OcrRoiResult = {
+  name: string;
+  lines: string[];
+  text: string;
+  region: CropRect;
+};
+export async function ocrRois(
+  pid: number | undefined,
+  rois: OcrRoiSpec[],
+): Promise<{ ok: boolean; pid: number; results: OcrRoiResult[] }> {
+  if (!rois.length || rois.length > 32) {
+    throw new Error('Expected 1..32 ROIs for ocrRois');
+  }
+  return desktop('ocr_rois', { pid, rois });
+}
 export type ProbePoint = { name: string; x: number; y: number; dotX?: number; dotY?: number };
 export type ScanCanvasOptions = {
   pid?: number;

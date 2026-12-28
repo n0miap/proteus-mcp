@@ -28,6 +28,8 @@ const config = {
   ],
   buildTimeoutMs: 120000,
   desktopTimeoutMs: 40000,
+  fastMode: false,
+  customKeys: {},
 };
 try {
   await fs.writeFile(file, JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });

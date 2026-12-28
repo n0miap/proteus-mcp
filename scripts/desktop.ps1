@@ -1273,6 +1273,35 @@ try {
    $script:RoiCache[$tok]=@{pixels=$pix;greenPx=[int]$meta['greenPx'];darkPx=[int]$meta['darkPx'];x=[int]$meta['x'];y=[int]$meta['y'];width=[int]$meta['width'];height=[int]$meta['height']}
    @{token=$tok;pid=$proc.Id;x=$meta['x'];y=$meta['y'];width=$meta['width'];height=$meta['height'];hash=$meta['hash'];greenPx=$meta['greenPx'];darkPx=$meta['darkPx']} | ConvertTo-Json -Compress
   }
+  'ocr_rois' {
+   if($r.parkCursor -ne $false){
+    try { [void][DesktopNative]::SetCursorPos($rect.Left+80,$rect.Top+15) } catch {}
+   }
+   Wait-DesktopIdle $proc 15 80
+   $w=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
+   if ($w -le 0 -or $height -le 0) {throw 'Invalid window bounds'}
+   $roiList=@($r.rois)
+   if ($roiList.Count -lt 1 -or $roiList.Count -gt 32) {throw 'Expected 1..32 ROIs for ocr_rois'}
+   $bmp=[Drawing.Bitmap]::new($w,$height); $g=[Drawing.Graphics]::FromImage($bmp)
+   $results=[Collections.Generic.List[object]]::new()
+   try {
+    $dc=$g.GetHdc()
+    try{$printed=[DesktopNative]::PrintWindow($h,$dc,2)}finally{$g.ReleaseHdc($dc)}
+    if(!$printed -or [DesktopNative]::IsBlack($bmp)){$g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)}
+    foreach($roi in $roiList){
+     $rx=[Math]::Max(0,[Math]::Min($w-1,[int]$roi.x))
+     $ry=[Math]::Max(0,[Math]::Min($height-1,[int]$roi.y))
+     $rw=[Math]::Max(1,[Math]::Min($w-$rx,[int]$roi.width))
+     $rh=[Math]::Max(1,[Math]::Min($height-$ry,[int]$roi.height))
+     $cropped=[DesktopNative]::CropBitmap($bmp,$rx,$ry,$rw,$rh)
+     try {
+      $lines=@(Ocr-BitmapRows $cropped '')
+      $results.Add(@{name=[string]$roi.name;lines=$lines;text=($lines -join ' ').Trim();region=@{x=$rx;y=$ry;width=$rw;height=$rh}})
+     } finally { $cropped.Dispose() }
+    }
+   } finally {$g.Dispose();$bmp.Dispose()}
+   @{ok=$true;pid=$proc.Id;results=@($results)} | ConvertTo-Json -Depth 6 -Compress
+  }
   'diff_roi' {
    $tok=[string]$r.token
    if(!$tok -or !$script:RoiCache.ContainsKey($tok)){throw 'ROI token missing or expired'}

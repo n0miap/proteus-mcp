@@ -1,6 +1,6 @@
 {
   "name": "proteus-mcp",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,11 @@
     "keil": "node dist/src/server.js keil",
     "proteus": "node dist/src/server.js proteus",
     "doctor": "node dist/src/doctor.js",
+    "plan": "node scripts/run-plan.mjs",
+    "gen-plan": "node scripts/gen-plan.mjs",
+    "probe-parts": "node scripts/probe-catalog.mjs",
+    "audit": "node scripts/call.mjs proteus proteus_audit_circuit '{\"compact\":true}'",
+    "sync-skill": "node scripts/sync-skill.mjs",
     "format": "prettier --config .prettierrc.json --write \"src/**/*.{ts,mjs}\" \"scripts/**/*.mjs\" \"tests/**/*.{ts,mjs}\"",
     "format:check": "prettier --config .prettierrc.json --check \"src/**/*.{ts,mjs}\" \"scripts/**/*.mjs\" \"tests/**/*.{ts,mjs}\""
   },

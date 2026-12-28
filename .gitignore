@@ -20,3 +20,13 @@ examples/*.sdf
 examples/*.pdsbak
 examples/Last Loaded*.pdsprj
 examples/Project Backups/
+AGENTS.md
+ROADMAP.md
+graphify-out/
+.graphify/
+refs/*.pdsprj
+refs/*.workspace
+refs/*.bak.*
+refs/*.SDF
+refs/*.png
+refs/Project Backups/

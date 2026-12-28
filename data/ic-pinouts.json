@@ -1,6 +1,6 @@
 {
-  "version": "2.7",
-  "source": "Proteus 8.17 Professional (English, 125% DPI, Windows)",
+  "version": "2.8.0",
+  "source": "Proteus 8.17 Professional live-verified SDF (8bit-comp + refs/golden_ref_final.SDF)",
   "parts": [
     {
       "part": "74LS00",
@@ -11,13 +11,43 @@
       "pinLeadGrids": 2,
       "minPitchX": 24,
       "minPitchY": 8,
-      "sdfPins": ["A", "B", "Y"],
-      "pins": [
-        { "pin": 1, "name": "A", "sdfName": "A", "side": "left", "offset": 1 },
-        { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 3 },
-        { "pin": 3, "name": "Y", "sdfName": "Y", "side": "right", "offset": 2, "activeLow": true, "bubble": true }
+      "sdfPins": [
+        "A",
+        "B",
+        "Y"
       ],
-      "quirks": ["Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC(VCC/VDD)."]
+      "pins": [
+        {
+          "pin": 1,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 3,
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2,
+          "activeLow": true,
+          "bubble": true
+        }
+      ],
+      "quirks": [
+        "Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC(VCC/VDD)."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS02",
@@ -28,13 +58,43 @@
       "pinLeadGrids": 2,
       "minPitchX": 24,
       "minPitchY": 8,
-      "sdfPins": ["A", "B", "Y"],
-      "pins": [
-        { "pin": 2, "name": "A", "sdfName": "A", "side": "left", "offset": 1 },
-        { "pin": 3, "name": "B", "sdfName": "B", "side": "left", "offset": 3 },
-        { "pin": 1, "name": "Y", "sdfName": "Y", "side": "right", "offset": 2, "activeLow": true, "bubble": true }
+      "sdfPins": [
+        "A",
+        "B",
+        "Y"
       ],
-      "quirks": ["Reversed pinout vs 74LS00/08/32/86: :A(2,3->1), :B(5,6->4), :C(8,9->10), :D(11,12->13)."]
+      "pins": [
+        {
+          "pin": 2,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2,
+          "activeLow": true,
+          "bubble": true
+        }
+      ],
+      "quirks": [
+        "Reversed pinout vs 74LS00/08/32/86: :A(2,3->1), :B(5,6->4), :C(8,9->10), :D(11,12->13)."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS04",
@@ -45,12 +105,35 @@
       "pinLeadGrids": 2,
       "minPitchX": 24,
       "minPitchY": 7,
-      "sdfPins": ["A", "Y"],
-      "pins": [
-        { "pin": 1, "name": "A", "sdfName": "A", "side": "left", "offset": 1.5 },
-        { "pin": 2, "name": "Y", "sdfName": "Y", "side": "right", "offset": 1.5, "activeLow": true, "bubble": true }
+      "sdfPins": [
+        "A",
+        "Y"
       ],
-      "quirks": ["Sub-units :A(1->2), :B(3->4), :C(5->6), :D(9->8), :E(11->10), :F(13->12); hidden GND/VCC."]
+      "pins": [
+        {
+          "pin": 1,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1.5
+        },
+        {
+          "pin": 2,
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 1.5,
+          "activeLow": true,
+          "bubble": true
+        }
+      ],
+      "quirks": [
+        "Sub-units :A(1->2), :B(3->4), :C(5->6), :D(9->8), :E(11->10), :F(13->12); hidden GND/VCC."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS08",
@@ -61,13 +144,41 @@
       "pinLeadGrids": 2,
       "minPitchX": 24,
       "minPitchY": 8,
-      "sdfPins": ["A", "B", "Y"],
-      "pins": [
-        { "pin": 1, "name": "A", "sdfName": "A", "side": "left", "offset": 1 },
-        { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 3 },
-        { "pin": 3, "name": "Y", "sdfName": "Y", "side": "right", "offset": 2 }
+      "sdfPins": [
+        "A",
+        "B",
+        "Y"
       ],
-      "quirks": ["Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC."]
+      "pins": [
+        {
+          "pin": 1,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 3,
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2
+        }
+      ],
+      "quirks": [
+        "Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS32",
@@ -78,16 +189,46 @@
       "pinLeadGrids": 2,
       "minPitchX": 24,
       "minPitchY": 8,
-      "sdfPins": ["A", "B", "Y"],
+      "sdfPins": [
+        "A",
+        "B",
+        "Y"
+      ],
       "pins": [
-        { "pin": 1, "name": "A", "sdfName": "A", "side": "left", "offset": 1 },
-        { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 3 },
-        { "pin": 3, "name": "Y", "sdfName": "Y", "side": "right", "offset": 2 }
+        {
+          "pin": 1,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 3,
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2
+        }
       ],
       "quirks": [
         "Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC.",
         "Proteus 8.17 measured red pin tips are +1g right of nominal gateClick estimate: A=(x+1,r), B=(x+1,r+2), Y=(x+11,r+1)."
-      ]
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden",
+      "pinTipOffset": {
+        "dxGrids": 1,
+        "dyGrids": 0
+      }
     },
     {
       "part": "74LS86",
@@ -98,13 +239,41 @@
       "pinLeadGrids": 2,
       "minPitchX": 24,
       "minPitchY": 8,
-      "sdfPins": ["A", "B", "Y"],
-      "pins": [
-        { "pin": 1, "name": "A", "sdfName": "A", "side": "left", "offset": 1 },
-        { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 3 },
-        { "pin": 3, "name": "Y", "sdfName": "Y", "side": "right", "offset": 2 }
+      "sdfPins": [
+        "A",
+        "B",
+        "Y"
       ],
-      "quirks": ["Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC."]
+      "pins": [
+        {
+          "pin": 1,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 3,
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2
+        }
+      ],
+      "quirks": [
+        "Sub-units :A(1,2->3), :B(4,5->6), :C(9,10->8), :D(12,13->11); hidden GND/VCC."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS74",
@@ -115,16 +284,71 @@
       "pinLeadGrids": 2,
       "minPitchX": 24,
       "minPitchY": 16,
-      "sdfPins": ["D", "CLK", "Q", "$Q$", "R", "S"],
-      "pins": [
-        { "pin": 2, "name": "D", "sdfName": "D", "side": "left", "offset": 1 },
-        { "pin": 3, "name": "CLK", "sdfName": "CLK", "side": "left", "offset": 3 },
-        { "pin": 5, "name": "Q", "sdfName": "Q", "side": "right", "offset": 1 },
-        { "pin": 6, "name": "~Q", "sdfName": "$Q$", "side": "right", "offset": 5, "activeLow": true, "bubble": true },
-        { "pin": 4, "name": "~S", "sdfName": "S", "side": "top", "offset": 3, "activeLow": true, "bubble": true },
-        { "pin": 1, "name": "~R", "sdfName": "R", "side": "bottom", "offset": 3, "activeLow": true, "bubble": true }
+      "sdfPins": [
+        "D",
+        "CLK",
+        "Q",
+        "$Q$",
+        "R",
+        "S"
       ],
-      "quirks": ["SDF pins R and S have NO $ overbar notation despite active-LOW bubbles."]
+      "pins": [
+        {
+          "pin": 2,
+          "name": "D",
+          "sdfName": "D",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 5,
+          "name": "Q",
+          "sdfName": "Q",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 6,
+          "name": "~Q",
+          "sdfName": "$Q$",
+          "side": "right",
+          "offset": 5,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 4,
+          "name": "~S",
+          "sdfName": "S",
+          "side": "top",
+          "offset": 3,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 1,
+          "name": "~R",
+          "sdfName": "R",
+          "side": "bottom",
+          "offset": 3,
+          "activeLow": true,
+          "bubble": true
+        }
+      ],
+      "quirks": [
+        "SDF pins R and S have NO $ overbar notation despite active-LOW bubbles."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "NE555",
@@ -135,18 +359,83 @@
       "pinLeadGrids": 2,
       "minPitchX": 22,
       "minPitchY": 18,
-      "sdfPins": ["CV", "DC", "GND", "Q", "R", "TH", "TR", "VCC"],
-      "pins": [
-        { "pin": 4, "name": "R", "sdfName": "R", "side": "left", "offset": 1, "activeLow": true },
-        { "pin": 5, "name": "CV", "sdfName": "CV", "side": "left", "offset": 5 },
-        { "pin": 2, "name": "TR", "sdfName": "TR", "side": "left", "offset": 9, "activeLow": true },
-        { "pin": 3, "name": "Q", "sdfName": "Q", "side": "right", "offset": 1 },
-        { "pin": 7, "name": "DC", "sdfName": "DC", "side": "right", "offset": 3 },
-        { "pin": 6, "name": "TH", "sdfName": "TH", "side": "right", "offset": 9 },
-        { "pin": 8, "name": "VCC", "sdfName": "VCC", "side": "top", "offset": 3 },
-        { "pin": 1, "name": "GND", "sdfName": "GND", "side": "bottom", "offset": 3 }
+      "sdfPins": [
+        "CV",
+        "DC",
+        "GND",
+        "Q",
+        "R",
+        "TH",
+        "TR",
+        "VCC"
       ],
-      "quirks": ["Explicit VCC (pin 8) and GND (pin 1) pins on top/bottom; not hidden."]
+      "pins": [
+        {
+          "pin": 4,
+          "name": "R",
+          "sdfName": "R",
+          "side": "left",
+          "offset": 1,
+          "activeLow": true
+        },
+        {
+          "pin": 5,
+          "name": "CV",
+          "sdfName": "CV",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 2,
+          "name": "TR",
+          "sdfName": "TR",
+          "side": "left",
+          "offset": 9,
+          "activeLow": true
+        },
+        {
+          "pin": 3,
+          "name": "Q",
+          "sdfName": "Q",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 7,
+          "name": "DC",
+          "sdfName": "DC",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "TH",
+          "sdfName": "TH",
+          "side": "right",
+          "offset": 9
+        },
+        {
+          "pin": 8,
+          "name": "VCC",
+          "sdfName": "VCC",
+          "side": "top",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "GND",
+          "sdfName": "GND",
+          "side": "bottom",
+          "offset": 3
+        }
+      ],
+      "quirks": [
+        "Explicit VCC (pin 8) and GND (pin 1) pins on top/bottom; not hidden."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS138",
@@ -157,24 +446,149 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 20,
-      "sdfPins": ["A", "B", "C", "E1", "E2", "E3", "Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"],
-      "pins": [
-        { "pin": 1, "name": "A", "sdfName": "A", "side": "left", "offset": 1 },
-        { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 2 },
-        { "pin": 3, "name": "C", "sdfName": "C", "side": "left", "offset": 3 },
-        { "pin": 6, "name": "E1", "sdfName": "E1", "side": "left", "offset": 6 },
-        { "pin": 4, "name": "~E2", "sdfName": "E2", "side": "left", "offset": 7, "activeLow": true, "bubble": true },
-        { "pin": 5, "name": "~E3", "sdfName": "E3", "side": "left", "offset": 8, "activeLow": true, "bubble": true },
-        { "pin": 15, "name": "Y0", "sdfName": "Y0", "side": "right", "offset": 1, "activeLow": true, "bubble": true },
-        { "pin": 14, "name": "Y1", "sdfName": "Y1", "side": "right", "offset": 2, "activeLow": true, "bubble": true },
-        { "pin": 13, "name": "Y2", "sdfName": "Y2", "side": "right", "offset": 3, "activeLow": true, "bubble": true },
-        { "pin": 12, "name": "Y3", "sdfName": "Y3", "side": "right", "offset": 4, "activeLow": true, "bubble": true },
-        { "pin": 11, "name": "Y4", "sdfName": "Y4", "side": "right", "offset": 5, "activeLow": true, "bubble": true },
-        { "pin": 10, "name": "Y5", "sdfName": "Y5", "side": "right", "offset": 6, "activeLow": true, "bubble": true },
-        { "pin": 9, "name": "Y6", "sdfName": "Y6", "side": "right", "offset": 7, "activeLow": true, "bubble": true },
-        { "pin": 7, "name": "Y7", "sdfName": "Y7", "side": "right", "offset": 8, "activeLow": true, "bubble": true }
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "E1",
+        "E2",
+        "E3",
+        "Y0",
+        "Y1",
+        "Y2",
+        "Y3",
+        "Y4",
+        "Y5",
+        "Y6",
+        "Y7"
       ],
-      "quirks": ["E2, E3, and Y0..Y7 have NO $ overbar in SDF. Measured live on Proteus 8.17: boxH=9, E1..E3 offsets are 6,7,8 (2-grid gap after C)."]
+      "pins": [
+        {
+          "pin": 1,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 3,
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "E1",
+          "sdfName": "E1",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 4,
+          "name": "~E2",
+          "sdfName": "E2",
+          "side": "left",
+          "offset": 7,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 5,
+          "name": "~E3",
+          "sdfName": "E3",
+          "side": "left",
+          "offset": 8,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 15,
+          "name": "Y0",
+          "sdfName": "Y0",
+          "side": "right",
+          "offset": 1,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 14,
+          "name": "Y1",
+          "sdfName": "Y1",
+          "side": "right",
+          "offset": 2,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 13,
+          "name": "Y2",
+          "sdfName": "Y2",
+          "side": "right",
+          "offset": 3,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 12,
+          "name": "Y3",
+          "sdfName": "Y3",
+          "side": "right",
+          "offset": 4,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 11,
+          "name": "Y4",
+          "sdfName": "Y4",
+          "side": "right",
+          "offset": 5,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 10,
+          "name": "Y5",
+          "sdfName": "Y5",
+          "side": "right",
+          "offset": 6,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 9,
+          "name": "Y6",
+          "sdfName": "Y6",
+          "side": "right",
+          "offset": 7,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 7,
+          "name": "Y7",
+          "sdfName": "Y7",
+          "side": "right",
+          "offset": 8,
+          "activeLow": true,
+          "bubble": true
+        }
+      ],
+      "quirks": [
+        "E2, E3, and Y0..Y7 have NO $ overbar in SDF. Measured live on Proteus 8.17: boxH=9, E1..E3 offsets are 6,7,8 (2-grid gap after C)."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS153",
@@ -185,24 +599,133 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 24,
-      "sdfPins": ["1X0", "1X1", "1X2", "1X3", "2X0", "2X1", "2X2", "2X3", "A", "B", "1E", "2E", "1Y", "2Y"],
-      "pins": [
-        { "pin": 6, "name": "1X0", "sdfName": "1X0", "side": "left", "offset": 1 },
-        { "pin": 5, "name": "1X1", "sdfName": "1X1", "side": "left", "offset": 2 },
-        { "pin": 4, "name": "1X2", "sdfName": "1X2", "side": "left", "offset": 3 },
-        { "pin": 3, "name": "1X3", "sdfName": "1X3", "side": "left", "offset": 4 },
-        { "pin": 10, "name": "2X0", "sdfName": "2X0", "side": "left", "offset": 6 },
-        { "pin": 11, "name": "2X1", "sdfName": "2X1", "side": "left", "offset": 7 },
-        { "pin": 12, "name": "2X2", "sdfName": "2X2", "side": "left", "offset": 8 },
-        { "pin": 13, "name": "2X3", "sdfName": "2X3", "side": "left", "offset": 9 },
-        { "pin": 14, "name": "A", "sdfName": "A", "side": "left", "offset": 11 },
-        { "pin": 2, "name": "B", "sdfName": "B", "side": "left", "offset": 12 },
-        { "pin": 1, "name": "~1E", "sdfName": "1E", "side": "left", "offset": 13, "activeLow": true, "bubble": true },
-        { "pin": 15, "name": "~2E", "sdfName": "2E", "side": "left", "offset": 14, "activeLow": true, "bubble": true },
-        { "pin": 7, "name": "1Y", "sdfName": "1Y", "side": "right", "offset": 1 },
-        { "pin": 9, "name": "2Y", "sdfName": "2Y", "side": "right", "offset": 6 }
+      "sdfPins": [
+        "1X0",
+        "1X1",
+        "1X2",
+        "1X3",
+        "2X0",
+        "2X1",
+        "2X2",
+        "2X3",
+        "A",
+        "B",
+        "1E",
+        "2E",
+        "1Y",
+        "2Y"
       ],
-      "quirks": ["1E and 2E have NO $ overbar in SDF."]
+      "pins": [
+        {
+          "pin": 6,
+          "name": "1X0",
+          "sdfName": "1X0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 5,
+          "name": "1X1",
+          "sdfName": "1X1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 4,
+          "name": "1X2",
+          "sdfName": "1X2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 3,
+          "name": "1X3",
+          "sdfName": "1X3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 10,
+          "name": "2X0",
+          "sdfName": "2X0",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 11,
+          "name": "2X1",
+          "sdfName": "2X1",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 12,
+          "name": "2X2",
+          "sdfName": "2X2",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 13,
+          "name": "2X3",
+          "sdfName": "2X3",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 14,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 2,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 12
+        },
+        {
+          "pin": 1,
+          "name": "~1E",
+          "sdfName": "1E",
+          "side": "left",
+          "offset": 13,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 15,
+          "name": "~2E",
+          "sdfName": "2E",
+          "side": "left",
+          "offset": 14,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 7,
+          "name": "1Y",
+          "sdfName": "1Y",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 9,
+          "name": "2Y",
+          "sdfName": "2Y",
+          "side": "right",
+          "offset": 6
+        }
+      ],
+      "quirks": [
+        "1E and 2E have NO $ overbar in SDF."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS157",
@@ -213,24 +736,131 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 22,
-      "sdfPins": ["1A", "1B", "1Y", "2A", "2B", "2Y", "3A", "3B", "3Y", "4A", "4B", "4Y", "$A$/B", "E"],
-      "pins": [
-        { "pin": 2, "name": "1A", "sdfName": "1A", "side": "left", "offset": 1 },
-        { "pin": 3, "name": "1B", "sdfName": "1B", "side": "left", "offset": 2 },
-        { "pin": 5, "name": "2A", "sdfName": "2A", "side": "left", "offset": 3 },
-        { "pin": 6, "name": "2B", "sdfName": "2B", "side": "left", "offset": 4 },
-        { "pin": 11, "name": "3A", "sdfName": "3A", "side": "left", "offset": 5 },
-        { "pin": 10, "name": "3B", "sdfName": "3B", "side": "left", "offset": 6 },
-        { "pin": 14, "name": "4A", "sdfName": "4A", "side": "left", "offset": 7 },
-        { "pin": 13, "name": "4B", "sdfName": "4B", "side": "left", "offset": 8 },
-        { "pin": 1, "name": "~A/B", "sdfName": "$A$/B", "side": "left", "offset": 10 },
-        { "pin": 15, "name": "~E", "sdfName": "E", "side": "left", "offset": 11, "activeLow": true, "bubble": true },
-        { "pin": 4, "name": "1Y", "sdfName": "1Y", "side": "right", "offset": 1 },
-        { "pin": 7, "name": "2Y", "sdfName": "2Y", "side": "right", "offset": 3 },
-        { "pin": 9, "name": "3Y", "sdfName": "3Y", "side": "right", "offset": 5 },
-        { "pin": 12, "name": "4Y", "sdfName": "4Y", "side": "right", "offset": 7 }
+      "sdfPins": [
+        "1A",
+        "1B",
+        "1Y",
+        "2A",
+        "2B",
+        "2Y",
+        "3A",
+        "3B",
+        "3Y",
+        "4A",
+        "4B",
+        "4Y",
+        "$A$/B",
+        "E"
       ],
-      "quirks": ["Order is ~A/B (r+10) ABOVE ~E (r+11); reversed vs 74LS257. E has NO $ in SDF."]
+      "pins": [
+        {
+          "pin": 2,
+          "name": "1A",
+          "sdfName": "1A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "1B",
+          "sdfName": "1B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 5,
+          "name": "2A",
+          "sdfName": "2A",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "2B",
+          "sdfName": "2B",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 11,
+          "name": "3A",
+          "sdfName": "3A",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 10,
+          "name": "3B",
+          "sdfName": "3B",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 14,
+          "name": "4A",
+          "sdfName": "4A",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 13,
+          "name": "4B",
+          "sdfName": "4B",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 1,
+          "name": "~A/B",
+          "sdfName": "$A$/B",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 15,
+          "name": "~E",
+          "sdfName": "E",
+          "side": "left",
+          "offset": 11,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 4,
+          "name": "1Y",
+          "sdfName": "1Y",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 7,
+          "name": "2Y",
+          "sdfName": "2Y",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 9,
+          "name": "3Y",
+          "sdfName": "3Y",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 12,
+          "name": "4Y",
+          "sdfName": "4Y",
+          "side": "right",
+          "offset": 7
+        }
+      ],
+      "quirks": [
+        "Order is ~A/B (r+10) ABOVE ~E (r+11); reversed vs 74LS257. E has NO $ in SDF."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS257",
@@ -241,24 +871,130 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 22,
-      "sdfPins": ["1A", "1B", "1Y", "2A", "2B", "2Y", "3A", "3B", "3Y", "4A", "4B", "4Y", "$A$/B", "$OE$"],
-      "pins": [
-        { "pin": 2, "name": "1A", "sdfName": "1A", "side": "left", "offset": 1 },
-        { "pin": 3, "name": "1B", "sdfName": "1B", "side": "left", "offset": 2 },
-        { "pin": 5, "name": "2A", "sdfName": "2A", "side": "left", "offset": 3 },
-        { "pin": 6, "name": "2B", "sdfName": "2B", "side": "left", "offset": 4 },
-        { "pin": 11, "name": "3A", "sdfName": "3A", "side": "left", "offset": 5 },
-        { "pin": 10, "name": "3B", "sdfName": "3B", "side": "left", "offset": 6 },
-        { "pin": 14, "name": "4A", "sdfName": "4A", "side": "left", "offset": 7 },
-        { "pin": 13, "name": "4B", "sdfName": "4B", "side": "left", "offset": 8 },
-        { "pin": 15, "name": "~OE", "sdfName": "$OE$", "side": "left", "offset": 10, "activeLow": true },
-        { "pin": 1, "name": "~A/B", "sdfName": "$A$/B", "side": "left", "offset": 11 },
-        { "pin": 4, "name": "1Y", "sdfName": "1Y", "side": "right", "offset": 1 },
-        { "pin": 7, "name": "2Y", "sdfName": "2Y", "side": "right", "offset": 3 },
-        { "pin": 9, "name": "3Y", "sdfName": "3Y", "side": "right", "offset": 5 },
-        { "pin": 12, "name": "4Y", "sdfName": "4Y", "side": "right", "offset": 7 }
+      "sdfPins": [
+        "1A",
+        "1B",
+        "1Y",
+        "2A",
+        "2B",
+        "2Y",
+        "3A",
+        "3B",
+        "3Y",
+        "4A",
+        "4B",
+        "4Y",
+        "$A$/B",
+        "$OE$"
       ],
-      "quirks": ["Order reversed vs 74LS157: pin 15 (~OE) is ABOVE pin 1 (~A/B); neither has a drawn bubble."]
+      "pins": [
+        {
+          "pin": 2,
+          "name": "1A",
+          "sdfName": "1A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "1B",
+          "sdfName": "1B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 5,
+          "name": "2A",
+          "sdfName": "2A",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "2B",
+          "sdfName": "2B",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 11,
+          "name": "3A",
+          "sdfName": "3A",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 10,
+          "name": "3B",
+          "sdfName": "3B",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 14,
+          "name": "4A",
+          "sdfName": "4A",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 13,
+          "name": "4B",
+          "sdfName": "4B",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 15,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 10,
+          "activeLow": true
+        },
+        {
+          "pin": 1,
+          "name": "~A/B",
+          "sdfName": "$A$/B",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 4,
+          "name": "1Y",
+          "sdfName": "1Y",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 7,
+          "name": "2Y",
+          "sdfName": "2Y",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 9,
+          "name": "3Y",
+          "sdfName": "3Y",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 12,
+          "name": "4Y",
+          "sdfName": "4Y",
+          "side": "right",
+          "offset": 7
+        }
+      ],
+      "quirks": [
+        "Order reversed vs 74LS157: pin 15 (~OE) is ABOVE pin 1 (~A/B); neither has a drawn bubble."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS283",
@@ -269,24 +1005,129 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 21,
-      "sdfPins": ["A0", "A1", "A2", "A3", "B0", "B1", "B2", "B3", "C0", "S0", "S1", "S2", "S3", "C4"],
-      "pins": [
-        { "pin": 5, "name": "A0", "sdfName": "A0", "side": "left", "offset": 1 },
-        { "pin": 3, "name": "A1", "sdfName": "A1", "side": "left", "offset": 2 },
-        { "pin": 14, "name": "A2", "sdfName": "A2", "side": "left", "offset": 3 },
-        { "pin": 12, "name": "A3", "sdfName": "A3", "side": "left", "offset": 4 },
-        { "pin": 6, "name": "B0", "sdfName": "B0", "side": "left", "offset": 6 },
-        { "pin": 2, "name": "B1", "sdfName": "B1", "side": "left", "offset": 7 },
-        { "pin": 15, "name": "B2", "sdfName": "B2", "side": "left", "offset": 8 },
-        { "pin": 11, "name": "B3", "sdfName": "B3", "side": "left", "offset": 9 },
-        { "pin": 7, "name": "C0", "sdfName": "C0", "side": "left", "offset": 11 },
-        { "pin": 4, "name": "S0", "sdfName": "S0", "side": "right", "offset": 1 },
-        { "pin": 1, "name": "S1", "sdfName": "S1", "side": "right", "offset": 2 },
-        { "pin": 13, "name": "S2", "sdfName": "S2", "side": "right", "offset": 3 },
-        { "pin": 10, "name": "S3", "sdfName": "S3", "side": "right", "offset": 4 },
-        { "pin": 9, "name": "C4", "sdfName": "C4", "side": "right", "offset": 11 }
+      "sdfPins": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "C0",
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "C4"
       ],
-      "quirks": ["Measured live on Proteus 8.17: boxH=12, C0 and C4 both sit at offset 11."]
+      "pins": [
+        {
+          "pin": 5,
+          "name": "A0",
+          "sdfName": "A0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "A1",
+          "sdfName": "A1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 14,
+          "name": "A2",
+          "sdfName": "A2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 12,
+          "name": "A3",
+          "sdfName": "A3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 6,
+          "name": "B0",
+          "sdfName": "B0",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 2,
+          "name": "B1",
+          "sdfName": "B1",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 15,
+          "name": "B2",
+          "sdfName": "B2",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 11,
+          "name": "B3",
+          "sdfName": "B3",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 7,
+          "name": "C0",
+          "sdfName": "C0",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 4,
+          "name": "S0",
+          "sdfName": "S0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 1,
+          "name": "S1",
+          "sdfName": "S1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 13,
+          "name": "S2",
+          "sdfName": "S2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 10,
+          "name": "S3",
+          "sdfName": "S3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 9,
+          "name": "C4",
+          "sdfName": "C4",
+          "side": "right",
+          "offset": 11
+        }
+      ],
+      "quirks": [
+        "Measured live on Proteus 8.17: boxH=12, C0 and C4 both sit at offset 11."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS161",
@@ -297,24 +1138,133 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 22,
-      "sdfPins": ["D0", "D1", "D2", "D3", "ENP", "ENT", "CLK", "LOAD", "MR", "Q0", "Q1", "Q2", "Q3", "RCO"],
-      "pins": [
-        { "pin": 3, "name": "D0", "sdfName": "D0", "side": "left", "offset": 1 },
-        { "pin": 4, "name": "D1", "sdfName": "D1", "side": "left", "offset": 2 },
-        { "pin": 5, "name": "D2", "sdfName": "D2", "side": "left", "offset": 3 },
-        { "pin": 6, "name": "D3", "sdfName": "D3", "side": "left", "offset": 4 },
-        { "pin": 7, "name": "ENP", "sdfName": "ENP", "side": "left", "offset": 7 },
-        { "pin": 10, "name": "ENT", "sdfName": "ENT", "side": "left", "offset": 8 },
-        { "pin": 2, "name": "CLK", "sdfName": "CLK", "side": "left", "offset": 9 },
-        { "pin": 9, "name": "~LOAD", "sdfName": "LOAD", "side": "left", "offset": 10, "activeLow": true, "bubble": true },
-        { "pin": 1, "name": "~MR", "sdfName": "MR", "side": "left", "offset": 11, "activeLow": true, "bubble": true },
-        { "pin": 14, "name": "Q0", "sdfName": "Q0", "side": "right", "offset": 1 },
-        { "pin": 13, "name": "Q1", "sdfName": "Q1", "side": "right", "offset": 2 },
-        { "pin": 12, "name": "Q2", "sdfName": "Q2", "side": "right", "offset": 3 },
-        { "pin": 11, "name": "Q3", "sdfName": "Q3", "side": "right", "offset": 4 },
-        { "pin": 15, "name": "RCO", "sdfName": "RCO", "side": "right", "offset": 5 }
+      "sdfPins": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "ENP",
+        "ENT",
+        "CLK",
+        "LOAD",
+        "MR",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "RCO"
       ],
-      "quirks": ["LOAD and MR have NO $ overbar in SDF."]
+      "pins": [
+        {
+          "pin": 3,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 5,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 7,
+          "name": "ENP",
+          "sdfName": "ENP",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 10,
+          "name": "ENT",
+          "sdfName": "ENT",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 2,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 9,
+          "name": "~LOAD",
+          "sdfName": "LOAD",
+          "side": "left",
+          "offset": 10,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 1,
+          "name": "~MR",
+          "sdfName": "MR",
+          "side": "left",
+          "offset": 11,
+          "activeLow": true,
+          "bubble": true
+        },
+        {
+          "pin": 14,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 13,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 12,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 11,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 15,
+          "name": "RCO",
+          "sdfName": "RCO",
+          "side": "right",
+          "offset": 5
+        }
+      ],
+      "quirks": [
+        "LOAD and MR have NO $ overbar in SDF."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS173",
@@ -325,24 +1275,137 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 21,
-      "sdfPins": ["D0", "D1", "D2", "D3", "CLK", "$OE1$", "$OE2$", "E1", "E2", "MR", "Q0", "Q1", "Q2", "Q3"],
-      "pins": [
-        { "pin": 14, "name": "D0", "sdfName": "D0", "side": "left", "offset": 1 },
-        { "pin": 13, "name": "D1", "sdfName": "D1", "side": "left", "offset": 2 },
-        { "pin": 12, "name": "D2", "sdfName": "D2", "side": "left", "offset": 3 },
-        { "pin": 11, "name": "D3", "sdfName": "D3", "side": "left", "offset": 4 },
-        { "pin": 7, "name": "CLK", "sdfName": "CLK", "side": "left", "offset": 6 },
-        { "pin": 1, "name": "~OE1", "sdfName": "$OE1$", "side": "left", "offset": 7, "activeLow": true },
-        { "pin": 2, "name": "~OE2", "sdfName": "$OE2$", "side": "left", "offset": 8, "activeLow": true },
-        { "pin": 9, "name": "E1", "sdfName": "E1", "side": "left", "offset": 9, "activeLow": true },
-        { "pin": 10, "name": "E2", "sdfName": "E2", "side": "left", "offset": 10, "activeLow": true },
-        { "pin": 15, "name": "MR", "sdfName": "MR", "side": "left", "offset": 11 },
-        { "pin": 3, "name": "Q0", "sdfName": "Q0", "side": "right", "offset": 1 },
-        { "pin": 4, "name": "Q1", "sdfName": "Q1", "side": "right", "offset": 2 },
-        { "pin": 5, "name": "Q2", "sdfName": "Q2", "side": "right", "offset": 3 },
-        { "pin": 6, "name": "Q3", "sdfName": "Q3", "side": "right", "offset": 4 }
+      "sdfPins": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "CLK",
+        "$OE1$",
+        "$OE2$",
+        "E1",
+        "E2",
+        "MR",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3"
       ],
-      "quirks": ["$OE1$ and $OE2$ have $ in SDF; E1, E2, MR do NOT. MR is active-HIGH."]
+      "pins": [
+        {
+          "pin": 14,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 13,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 12,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 11,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 7,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 1,
+          "name": "~OE1",
+          "sdfName": "$OE1$",
+          "side": "left",
+          "offset": 7,
+          "activeLow": true
+        },
+        {
+          "pin": 2,
+          "name": "~OE2",
+          "sdfName": "$OE2$",
+          "side": "left",
+          "offset": 8,
+          "activeLow": true
+        },
+        {
+          "pin": 9,
+          "name": "E1",
+          "sdfName": "E1",
+          "side": "left",
+          "offset": 9,
+          "activeLow": true
+        },
+        {
+          "pin": 10,
+          "name": "E2",
+          "sdfName": "E2",
+          "side": "left",
+          "offset": 10,
+          "activeLow": true
+        },
+        {
+          "pin": 15,
+          "name": "MR",
+          "sdfName": "MR",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 3,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 5,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        }
+      ],
+      "quirks": [
+        "$OE1$ and $OE2$ have $ in SDF; E1, E2, MR do NOT. MR is active-HIGH."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden",
+      "aliases": [
+        "74HC173",
+        "74HCT173"
+      ]
     },
     {
       "part": "74LS195",
@@ -353,26 +1416,131 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 21,
-      "sdfPins": ["D0", "D1", "D2", "D3", "J", "K", "CLK", "S/$L$", "MR", "Q0", "Q1", "Q2", "Q3", "$Q3$"],
+      "sdfPins": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "J",
+        "K",
+        "CLK",
+        "S/$L$",
+        "MR",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "$Q3$"
+      ],
       "pins": [
-        { "pin": 4, "name": "D0", "sdfName": "D0", "side": "left", "offset": 1 },
-        { "pin": 5, "name": "D1", "sdfName": "D1", "side": "left", "offset": 2 },
-        { "pin": 6, "name": "D2", "sdfName": "D2", "side": "left", "offset": 3 },
-        { "pin": 7, "name": "D3", "sdfName": "D3", "side": "left", "offset": 4 },
-        { "pin": 2, "name": "J", "sdfName": "J", "side": "left", "offset": 6 },
-        { "pin": 3, "name": "K", "sdfName": "K", "side": "left", "offset": 7 },
-        { "pin": 10, "name": "CLK", "sdfName": "CLK", "side": "left", "offset": 8 },
-        { "pin": 9, "name": "S/~L", "sdfName": "S/$L$", "side": "left", "offset": 9 },
-        { "pin": 1, "name": "MR", "sdfName": "MR", "side": "left", "offset": 10, "activeLow": true },
-        { "pin": 14, "name": "Q0", "sdfName": "Q0", "side": "right", "offset": 1 },
-        { "pin": 13, "name": "Q1", "sdfName": "Q1", "side": "right", "offset": 2 },
-        { "pin": 12, "name": "Q2", "sdfName": "Q2", "side": "right", "offset": 3 },
-        { "pin": 11, "name": "Q3", "sdfName": "Q3", "side": "right", "offset": 4 },
-        { "pin": 15, "name": "~Q3", "sdfName": "$Q3$", "side": "right", "offset": 6, "activeLow": true }
+        {
+          "pin": 4,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 5,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 7,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 2,
+          "name": "J",
+          "sdfName": "J",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 3,
+          "name": "K",
+          "sdfName": "K",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 10,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 9,
+          "name": "S/~L",
+          "sdfName": "S/$L$",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 1,
+          "name": "MR",
+          "sdfName": "MR",
+          "side": "left",
+          "offset": 10,
+          "activeLow": true
+        },
+        {
+          "pin": 14,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 13,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 12,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 11,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 15,
+          "name": "~Q3",
+          "sdfName": "$Q3$",
+          "side": "right",
+          "offset": 6,
+          "activeLow": true
+        }
       ],
       "quirks": [
         "Proteus 8.17 models pin 3 (K) as active-HIGH, unlike real TI SN74LS195 active-LOW ~K: J=0,K=0 holds; J=1,K=1 toggles; J=0,K=1 resets(0); J=1,K=0 sets(1). Symbol may still draw a bubble on pin 3 in some views."
-      ]
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "74LS245",
@@ -383,28 +1551,166 @@
       "pinLeadGrids": 2,
       "minPitchX": 26,
       "minPitchY": 22,
-      "sdfPins": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "B0", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "$CE$", "AB/$BA$"],
-      "pins": [
-        { "pin": 2, "name": "A0", "sdfName": "A0", "side": "left", "offset": 1 },
-        { "pin": 3, "name": "A1", "sdfName": "A1", "side": "left", "offset": 2 },
-        { "pin": 4, "name": "A2", "sdfName": "A2", "side": "left", "offset": 3 },
-        { "pin": 5, "name": "A3", "sdfName": "A3", "side": "left", "offset": 4 },
-        { "pin": 6, "name": "A4", "sdfName": "A4", "side": "left", "offset": 5 },
-        { "pin": 7, "name": "A5", "sdfName": "A5", "side": "left", "offset": 6 },
-        { "pin": 8, "name": "A6", "sdfName": "A6", "side": "left", "offset": 7 },
-        { "pin": 9, "name": "A7", "sdfName": "A7", "side": "left", "offset": 8 },
-        { "pin": 19, "name": "~CE", "sdfName": "$CE$", "side": "left", "offset": 10, "activeLow": true },
-        { "pin": 1, "name": "AB/~BA", "sdfName": "AB/$BA$", "side": "left", "offset": 11 },
-        { "pin": 18, "name": "B0", "sdfName": "B0", "side": "right", "offset": 1 },
-        { "pin": 17, "name": "B1", "sdfName": "B1", "side": "right", "offset": 2 },
-        { "pin": 16, "name": "B2", "sdfName": "B2", "side": "right", "offset": 3 },
-        { "pin": 15, "name": "B3", "sdfName": "B3", "side": "right", "offset": 4 },
-        { "pin": 14, "name": "B4", "sdfName": "B4", "side": "right", "offset": 5 },
-        { "pin": 13, "name": "B5", "sdfName": "B5", "side": "right", "offset": 6 },
-        { "pin": 12, "name": "B6", "sdfName": "B6", "side": "right", "offset": 7 },
-        { "pin": 11, "name": "B7", "sdfName": "B7", "side": "right", "offset": 8 }
+      "sdfPins": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "$CE$",
+        "AB/$BA$"
       ],
-      "quirks": ["Both $CE$ and AB/$BA$ have $ in SDF. AB/$BA$=HIGH drives A->B; LOW drives B->A."]
+      "pins": [
+        {
+          "pin": 2,
+          "name": "A0",
+          "sdfName": "A0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "A1",
+          "sdfName": "A1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 4,
+          "name": "A2",
+          "sdfName": "A2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 5,
+          "name": "A3",
+          "sdfName": "A3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 6,
+          "name": "A4",
+          "sdfName": "A4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 7,
+          "name": "A5",
+          "sdfName": "A5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 8,
+          "name": "A6",
+          "sdfName": "A6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 9,
+          "name": "A7",
+          "sdfName": "A7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 19,
+          "name": "~CE",
+          "sdfName": "$CE$",
+          "side": "left",
+          "offset": 10,
+          "activeLow": true
+        },
+        {
+          "pin": 1,
+          "name": "AB/~BA",
+          "sdfName": "AB/$BA$",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 18,
+          "name": "B0",
+          "sdfName": "B0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 17,
+          "name": "B1",
+          "sdfName": "B1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 16,
+          "name": "B2",
+          "sdfName": "B2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 15,
+          "name": "B3",
+          "sdfName": "B3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 14,
+          "name": "B4",
+          "sdfName": "B4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 13,
+          "name": "B5",
+          "sdfName": "B5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 12,
+          "name": "B6",
+          "sdfName": "B6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 11,
+          "name": "B7",
+          "sdfName": "B7",
+          "side": "right",
+          "offset": 8
+        }
+      ],
+      "quirks": [
+        "Both $CE$ and AB/$BA$ have $ in SDF. AB/$BA$=HIGH drives A->B; LOW drives B->A."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden",
+      "aliases": [
+        "74HC245",
+        "74HCT245"
+      ]
     },
     {
       "part": "6264",
@@ -415,34 +1721,217 @@
       "pinLeadGrids": 2,
       "minPitchX": 30,
       "minPitchY": 28,
-      "sdfPins": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "$CE$", "CS", "$OE$", "$WE$"],
+      "sdfPins": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "A11",
+        "A12",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "$CE$",
+        "CS",
+        "$OE$",
+        "$WE$"
+      ],
       "pins": [
-        { "pin": 10, "name": "A0", "sdfName": "A0", "side": "left", "offset": 1 },
-        { "pin": 9, "name": "A1", "sdfName": "A1", "side": "left", "offset": 2 },
-        { "pin": 8, "name": "A2", "sdfName": "A2", "side": "left", "offset": 3 },
-        { "pin": 7, "name": "A3", "sdfName": "A3", "side": "left", "offset": 4 },
-        { "pin": 6, "name": "A4", "sdfName": "A4", "side": "left", "offset": 5 },
-        { "pin": 5, "name": "A5", "sdfName": "A5", "side": "left", "offset": 6 },
-        { "pin": 4, "name": "A6", "sdfName": "A6", "side": "left", "offset": 7 },
-        { "pin": 3, "name": "A7", "sdfName": "A7", "side": "left", "offset": 8 },
-        { "pin": 25, "name": "A8", "sdfName": "A8", "side": "left", "offset": 9 },
-        { "pin": 24, "name": "A9", "sdfName": "A9", "side": "left", "offset": 10 },
-        { "pin": 21, "name": "A10", "sdfName": "A10", "side": "left", "offset": 11 },
-        { "pin": 23, "name": "A11", "sdfName": "A11", "side": "left", "offset": 12 },
-        { "pin": 2, "name": "A12", "sdfName": "A12", "side": "left", "offset": 13 },
-        { "pin": 20, "name": "~CE", "sdfName": "$CE$", "side": "left", "offset": 15, "activeLow": true },
-        { "pin": 26, "name": "CS", "sdfName": "CS", "side": "left", "offset": 16 },
-        { "pin": 27, "name": "~WE", "sdfName": "$WE$", "side": "left", "offset": 17, "activeLow": true },
-        { "pin": 22, "name": "~OE", "sdfName": "$OE$", "side": "left", "offset": 18, "activeLow": true },
-        { "pin": 11, "name": "D0", "sdfName": "D0", "side": "right", "offset": 1 },
-        { "pin": 12, "name": "D1", "sdfName": "D1", "side": "right", "offset": 2 },
-        { "pin": 13, "name": "D2", "sdfName": "D2", "side": "right", "offset": 3 },
-        { "pin": 15, "name": "D3", "sdfName": "D3", "side": "right", "offset": 4 },
-        { "pin": 16, "name": "D4", "sdfName": "D4", "side": "right", "offset": 5 },
-        { "pin": 17, "name": "D5", "sdfName": "D5", "side": "right", "offset": 6 },
-        { "pin": 18, "name": "D6", "sdfName": "D6", "side": "right", "offset": 7 },
-        { "pin": 19, "name": "D7", "sdfName": "D7", "side": "right", "offset": 8 }
-      ]
+        {
+          "pin": 10,
+          "name": "A0",
+          "sdfName": "A0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 9,
+          "name": "A1",
+          "sdfName": "A1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "A2",
+          "sdfName": "A2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 7,
+          "name": "A3",
+          "sdfName": "A3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 6,
+          "name": "A4",
+          "sdfName": "A4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 5,
+          "name": "A5",
+          "sdfName": "A5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 4,
+          "name": "A6",
+          "sdfName": "A6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 3,
+          "name": "A7",
+          "sdfName": "A7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 25,
+          "name": "A8",
+          "sdfName": "A8",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 24,
+          "name": "A9",
+          "sdfName": "A9",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 21,
+          "name": "A10",
+          "sdfName": "A10",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 23,
+          "name": "A11",
+          "sdfName": "A11",
+          "side": "left",
+          "offset": 12
+        },
+        {
+          "pin": 2,
+          "name": "A12",
+          "sdfName": "A12",
+          "side": "left",
+          "offset": 13
+        },
+        {
+          "pin": 20,
+          "name": "~CE",
+          "sdfName": "$CE$",
+          "side": "left",
+          "offset": 15,
+          "activeLow": true
+        },
+        {
+          "pin": 26,
+          "name": "CS",
+          "sdfName": "CS",
+          "side": "left",
+          "offset": 16
+        },
+        {
+          "pin": 27,
+          "name": "~WE",
+          "sdfName": "$WE$",
+          "side": "left",
+          "offset": 17,
+          "activeLow": true
+        },
+        {
+          "pin": 22,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 18,
+          "activeLow": true
+        },
+        {
+          "pin": 11,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 12,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 13,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 15,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 16,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 17,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 18,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 19,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "right",
+          "offset": 8
+        }
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "LOGICSTATE",
@@ -453,11 +1942,24 @@
       "pinLeadGrids": 1,
       "minPitchX": 15,
       "minPitchY": 3,
-      "sdfPins": ["Q0"],
-      "pins": [
-        { "name": "Q0", "sdfName": "Q0", "side": "right", "offset": 0.9 }
+      "sdfPins": [
+        "Q0"
       ],
-      "quirks": ["Latched 0/1 level control (STATE=0/1). Click center during sim to toggle."]
+      "pins": [
+        {
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 0.9
+        }
+      ],
+      "quirks": [
+        "Latched 0/1 level control (STATE=0/1). Click center during sim to toggle."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "LOGICTOGGLE",
@@ -468,11 +1970,24 @@
       "pinLeadGrids": 1,
       "minPitchX": 15,
       "minPitchY": 3,
-      "sdfPins": ["Q0"],
-      "pins": [
-        { "name": "Q0", "sdfName": "Q0", "side": "right", "offset": 0.9 }
+      "sdfPins": [
+        "Q0"
       ],
-      "quirks": ["Momentary pulse control; set Initial State=High natively for active-LOW pulses."]
+      "pins": [
+        {
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 0.9
+        }
+      ],
+      "quirks": [
+        "Momentary pulse control; set Initial State=High natively for active-LOW pulses."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "LOGICPROBE",
@@ -483,14 +1998,29 @@
       "pinLeadGrids": 1,
       "minPitchX": 15,
       "minPitchY": 3,
-      "sdfPins": ["D0"],
+      "sdfPins": [
+        "D0"
+      ],
       "pins": [
-        { "name": "D0", "sdfName": "D0", "side": "left", "offset": 0.4 }
+        {
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 0.4
+        }
       ],
       "quirks": [
         "Left pin tip is AT the placement click coordinate (gx, gy) — NOT gx-1.",
         "Sample wire dot ~20-21px left (dotX = x-21, dotY = y) to detect true GRAY (Hi-Z) vs blue/red."
-      ]
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden",
+      "pinTipOffset": {
+        "dxGrids": 0,
+        "dyGrids": 0
+      }
     },
     {
       "part": "DEFAULT",
@@ -503,7 +2033,13 @@
       "minPitchY": 1,
       "sdfPins": [],
       "pins": [],
-      "quirks": ["Must be labeled (NET=...) or SDF leaves pin isolated as an orphan GT net."]
+      "quirks": [
+        "Must be labeled (NET=...) or SDF leaves pin isolated as an orphan GT net."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "GROUND",
@@ -516,7 +2052,13 @@
       "minPitchY": 3,
       "sdfPins": [],
       "pins": [],
-      "quirks": ["Connects to global GND (CLASS=POWER)."]
+      "quirks": [
+        "Connects to global GND (CLASS=POWER)."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
     },
     {
       "part": "POWER",
@@ -529,7 +2071,4519 @@
       "minPitchY": 3,
       "sdfPins": [],
       "pins": [],
-      "quirks": ["Connects to global VCC/VDD (CLASS=POWER)."]
+      "quirks": [
+        "Connects to global VCC/VDD (CLASS=POWER)."
+      ],
+      "domain": "digital",
+      "verified": true,
+      "simModel": true,
+      "powerPins": "hidden"
+    },
+    {
+      "part": "2864",
+      "aliases": [
+        "28C64",
+        "28C64A",
+        "AT28C64"
+      ],
+      "domain": "digital",
+      "category": "memory",
+      "package": "DIP-28",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": false,
+      "boxW": 8,
+      "boxH": 18,
+      "pinLeadGrids": 2,
+      "minPitchX": 30,
+      "minPitchY": 28,
+      "sdfPins": [
+        "$CE$",
+        "$OE$",
+        "$WE$",
+        "A0",
+        "A1",
+        "A10",
+        "A11",
+        "A12",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "GND",
+        "RDY/$B$",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 10,
+          "name": "A0",
+          "sdfName": "A0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 9,
+          "name": "A1",
+          "sdfName": "A1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "A2",
+          "sdfName": "A2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 7,
+          "name": "A3",
+          "sdfName": "A3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 6,
+          "name": "A4",
+          "sdfName": "A4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 5,
+          "name": "A5",
+          "sdfName": "A5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 4,
+          "name": "A6",
+          "sdfName": "A6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 3,
+          "name": "A7",
+          "sdfName": "A7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 25,
+          "name": "A8",
+          "sdfName": "A8",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 24,
+          "name": "A9",
+          "sdfName": "A9",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 21,
+          "name": "A10",
+          "sdfName": "A10",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 23,
+          "name": "A11",
+          "sdfName": "A11",
+          "side": "left",
+          "offset": 12
+        },
+        {
+          "pin": 2,
+          "name": "A12",
+          "sdfName": "A12",
+          "side": "left",
+          "offset": 13
+        },
+        {
+          "pin": 20,
+          "name": "~CE",
+          "sdfName": "$CE$",
+          "side": "left",
+          "offset": 15,
+          "activeLow": true
+        },
+        {
+          "pin": 22,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 16,
+          "activeLow": true
+        },
+        {
+          "pin": 27,
+          "name": "~WE",
+          "sdfName": "$WE$",
+          "side": "left",
+          "offset": 17,
+          "activeLow": true
+        },
+        {
+          "pin": 11,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 12,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 13,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 15,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 16,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 17,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 18,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 19,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "right",
+          "offset": 8
+        },
+        {
+          "pin": 1,
+          "name": "RDY/~B",
+          "sdfName": "RDY/$B$",
+          "side": "right",
+          "offset": 15
+        }
+      ],
+      "quirks": [
+        "Proteus 8.17 device name is \"2864\" (not \"28C64\").",
+        "Symbol-only in Proteus 8.17 (No model specified); use 27C256 for live ROM simulation."
+      ]
+    },
+    {
+      "part": "2816",
+      "aliases": [
+        "28C16",
+        "28C16A",
+        "AT28C16"
+      ],
+      "domain": "digital",
+      "category": "memory",
+      "package": "DIP-24",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": false,
+      "boxW": 8,
+      "boxH": 16,
+      "pinLeadGrids": 2,
+      "minPitchX": 28,
+      "minPitchY": 26,
+      "sdfPins": [
+        "$CE$",
+        "$OE$",
+        "$WE$",
+        "A0",
+        "A1",
+        "A10",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "GND",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 8,
+          "name": "A0",
+          "sdfName": "A0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 7,
+          "name": "A1",
+          "sdfName": "A1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "A2",
+          "sdfName": "A2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 5,
+          "name": "A3",
+          "sdfName": "A3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 4,
+          "name": "A4",
+          "sdfName": "A4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 3,
+          "name": "A5",
+          "sdfName": "A5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 2,
+          "name": "A6",
+          "sdfName": "A6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 1,
+          "name": "A7",
+          "sdfName": "A7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 23,
+          "name": "A8",
+          "sdfName": "A8",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 22,
+          "name": "A9",
+          "sdfName": "A9",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 19,
+          "name": "A10",
+          "sdfName": "A10",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 18,
+          "name": "~CE",
+          "sdfName": "$CE$",
+          "side": "left",
+          "offset": 13,
+          "activeLow": true
+        },
+        {
+          "pin": 20,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 14,
+          "activeLow": true
+        },
+        {
+          "pin": 21,
+          "name": "~WE",
+          "sdfName": "$WE$",
+          "side": "left",
+          "offset": 15,
+          "activeLow": true
+        },
+        {
+          "pin": 9,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 10,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 11,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 13,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 14,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 15,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 16,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 17,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "right",
+          "offset": 8
+        }
+      ],
+      "quirks": [
+        "Proteus 8.17 device name is \"2816\" (not \"28C16\").",
+        "Symbol-only in Proteus 8.17 (No model specified)."
+      ]
+    },
+    {
+      "part": "27C256",
+      "aliases": [
+        "27256"
+      ],
+      "domain": "digital",
+      "category": "memory",
+      "package": "DIP-28",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 8,
+      "boxH": 20,
+      "pinLeadGrids": 2,
+      "minPitchX": 30,
+      "minPitchY": 30,
+      "sdfPins": [
+        "$CE$",
+        "$OE$",
+        "A0",
+        "A1",
+        "A10",
+        "A11",
+        "A12",
+        "A13",
+        "A14",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "GND",
+        "VCC",
+        "VPP"
+      ],
+      "pins": [
+        {
+          "pin": 10,
+          "name": "A0",
+          "sdfName": "A0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 9,
+          "name": "A1",
+          "sdfName": "A1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "A2",
+          "sdfName": "A2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 7,
+          "name": "A3",
+          "sdfName": "A3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 6,
+          "name": "A4",
+          "sdfName": "A4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 5,
+          "name": "A5",
+          "sdfName": "A5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 4,
+          "name": "A6",
+          "sdfName": "A6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 3,
+          "name": "A7",
+          "sdfName": "A7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 25,
+          "name": "A8",
+          "sdfName": "A8",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 24,
+          "name": "A9",
+          "sdfName": "A9",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 21,
+          "name": "A10",
+          "sdfName": "A10",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 23,
+          "name": "A11",
+          "sdfName": "A11",
+          "side": "left",
+          "offset": 12
+        },
+        {
+          "pin": 2,
+          "name": "A12",
+          "sdfName": "A12",
+          "side": "left",
+          "offset": 13
+        },
+        {
+          "pin": 26,
+          "name": "A13",
+          "sdfName": "A13",
+          "side": "left",
+          "offset": 14
+        },
+        {
+          "pin": 27,
+          "name": "A14",
+          "sdfName": "A14",
+          "side": "left",
+          "offset": 15
+        },
+        {
+          "pin": 20,
+          "name": "~CE",
+          "sdfName": "$CE$",
+          "side": "left",
+          "offset": 17,
+          "activeLow": true
+        },
+        {
+          "pin": 22,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 18,
+          "activeLow": true
+        },
+        {
+          "pin": 1,
+          "name": "VPP",
+          "sdfName": "VPP",
+          "side": "left",
+          "offset": 19
+        },
+        {
+          "pin": 11,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 12,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 13,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 15,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 16,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 17,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 18,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 19,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "right",
+          "offset": 8
+        }
+      ],
+      "quirks": [
+        "Has native Proteus 8.17 ROM simulation model (supports HEX/BIN image loading)."
+      ]
+    },
+    {
+      "part": "74LS47",
+      "aliases": [
+        "74HC47",
+        "7447"
+      ],
+      "domain": "digital",
+      "category": "decoder",
+      "package": "DIP-16",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 7,
+      "boxH": 9,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 20,
+      "sdfPins": [
+        "A",
+        "B",
+        "BI/RBO",
+        "C",
+        "D",
+        "GND",
+        "LT",
+        "QA",
+        "QB",
+        "QC",
+        "QD",
+        "QE",
+        "QF",
+        "QG",
+        "RBI",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 7,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 1,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 2,
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "D",
+          "sdfName": "D",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 4,
+          "name": "BI/RBO",
+          "sdfName": "BI/RBO",
+          "side": "left",
+          "offset": 5,
+          "activeLow": true
+        },
+        {
+          "pin": 5,
+          "name": "RBI",
+          "sdfName": "RBI",
+          "side": "left",
+          "offset": 6,
+          "activeLow": true
+        },
+        {
+          "pin": 3,
+          "name": "LT",
+          "sdfName": "LT",
+          "side": "left",
+          "offset": 7,
+          "activeLow": true
+        },
+        {
+          "pin": 13,
+          "name": "QA",
+          "sdfName": "QA",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 12,
+          "name": "QB",
+          "sdfName": "QB",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 11,
+          "name": "QC",
+          "sdfName": "QC",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 10,
+          "name": "QD",
+          "sdfName": "QD",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 9,
+          "name": "QE",
+          "sdfName": "QE",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 15,
+          "name": "QF",
+          "sdfName": "QF",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 14,
+          "name": "QG",
+          "sdfName": "QG",
+          "side": "right",
+          "offset": 7
+        }
+      ],
+      "quirks": [
+        "Active-LOW open-collector outputs; pair with Common-Anode display (7SEG-COM-AN-GRN)."
+      ]
+    },
+    {
+      "part": "74LS48",
+      "aliases": [
+        "74HC48",
+        "7448"
+      ],
+      "domain": "digital",
+      "category": "decoder",
+      "package": "DIP-16",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 7,
+      "boxH": 9,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 20,
+      "sdfPins": [
+        "A",
+        "B",
+        "BI/RBO",
+        "C",
+        "D",
+        "GND",
+        "LT",
+        "QA",
+        "QB",
+        "QC",
+        "QD",
+        "QE",
+        "QF",
+        "QG",
+        "RBI",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 7,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 1,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 2,
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "D",
+          "sdfName": "D",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 4,
+          "name": "BI/RBO",
+          "sdfName": "BI/RBO",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 5,
+          "name": "RBI",
+          "sdfName": "RBI",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 3,
+          "name": "LT",
+          "sdfName": "LT",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 13,
+          "name": "QA",
+          "sdfName": "QA",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 12,
+          "name": "QB",
+          "sdfName": "QB",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 11,
+          "name": "QC",
+          "sdfName": "QC",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 10,
+          "name": "QD",
+          "sdfName": "QD",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 9,
+          "name": "QE",
+          "sdfName": "QE",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 15,
+          "name": "QF",
+          "sdfName": "QF",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 14,
+          "name": "QG",
+          "sdfName": "QG",
+          "side": "right",
+          "offset": 7
+        }
+      ],
+      "quirks": [
+        "Active-HIGH outputs; pair with Common-Cathode display."
+      ]
+    },
+    {
+      "part": "7SEG-COM-AN-GRN",
+      "domain": "digital",
+      "category": "display",
+      "package": "DISP",
+      "verified": true,
+      "powerPins": "explicit_single",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 8,
+      "pinLeadGrids": 1,
+      "minPitchX": 16,
+      "minPitchY": 16,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "COM",
+        "D",
+        "E",
+        "F",
+        "G"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "D",
+          "sdfName": "D",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "name": "E",
+          "sdfName": "E",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "name": "F",
+          "sdfName": "F",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "name": "G",
+          "sdfName": "G",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "name": "COM",
+          "sdfName": "COM",
+          "side": "top",
+          "offset": 2
+        }
+      ],
+      "quirks": [
+        "A..G align cleanly along the left edge with COM on top; ideal zero-crossing pair for 74LS47."
+      ]
+    },
+    {
+      "part": "7SEG-COM-ANODE",
+      "domain": "digital",
+      "category": "display",
+      "package": "DISP",
+      "verified": true,
+      "powerPins": "explicit_single",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 8,
+      "pinLeadGrids": 1,
+      "minPitchX": 16,
+      "minPitchY": 16,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "COM",
+        "D",
+        "E",
+        "F",
+        "G"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "bottom",
+          "offset": 0
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "bottom",
+          "offset": 1
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "bottom",
+          "offset": 2
+        },
+        {
+          "name": "D",
+          "sdfName": "D",
+          "side": "bottom",
+          "offset": 3
+        },
+        {
+          "name": "E",
+          "sdfName": "E",
+          "side": "bottom",
+          "offset": 4
+        },
+        {
+          "name": "F",
+          "sdfName": "F",
+          "side": "bottom",
+          "offset": 5
+        },
+        {
+          "name": "G",
+          "sdfName": "G",
+          "side": "bottom",
+          "offset": 6
+        },
+        {
+          "name": "COM",
+          "sdfName": "COM",
+          "side": "bottom",
+          "offset": 7
+        }
+      ]
+    },
+    {
+      "part": "7SEG-COM-CAT-GRN",
+      "domain": "digital",
+      "category": "display",
+      "package": "DISP",
+      "verified": true,
+      "powerPins": "explicit_single",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 8,
+      "pinLeadGrids": 1,
+      "minPitchX": 16,
+      "minPitchY": 16,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "COM",
+        "D",
+        "E",
+        "F",
+        "G"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "D",
+          "sdfName": "D",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "name": "E",
+          "sdfName": "E",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "name": "F",
+          "sdfName": "F",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "name": "G",
+          "sdfName": "G",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "name": "COM",
+          "sdfName": "COM",
+          "side": "bottom",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "7SEG-COM-CATHODE",
+      "domain": "digital",
+      "category": "display",
+      "package": "DISP",
+      "verified": true,
+      "powerPins": "explicit_single",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 8,
+      "pinLeadGrids": 1,
+      "minPitchX": 16,
+      "minPitchY": 16,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "COM",
+        "D",
+        "E",
+        "F",
+        "G"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "bottom",
+          "offset": 0
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "bottom",
+          "offset": 1
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "bottom",
+          "offset": 2
+        },
+        {
+          "name": "D",
+          "sdfName": "D",
+          "side": "bottom",
+          "offset": 3
+        },
+        {
+          "name": "E",
+          "sdfName": "E",
+          "side": "bottom",
+          "offset": 4
+        },
+        {
+          "name": "F",
+          "sdfName": "F",
+          "side": "bottom",
+          "offset": 5
+        },
+        {
+          "name": "G",
+          "sdfName": "G",
+          "side": "bottom",
+          "offset": 6
+        },
+        {
+          "name": "COM",
+          "sdfName": "COM",
+          "side": "bottom",
+          "offset": 7
+        }
+      ]
+    },
+    {
+      "part": "7SEG-BCD",
+      "domain": "digital",
+      "category": "display",
+      "package": "DISP",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 6,
+      "pinLeadGrids": 1,
+      "minPitchX": 14,
+      "minPitchY": 14,
+      "sdfPins": [
+        "D0",
+        "D1",
+        "D2",
+        "D3"
+      ],
+      "pins": [
+        {
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "bottom",
+          "offset": 3
+        },
+        {
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "bottom",
+          "offset": 2
+        },
+        {
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "bottom",
+          "offset": 1
+        },
+        {
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "bottom",
+          "offset": 0
+        }
+      ],
+      "quirks": [
+        "Built-in BCD decoder (4 inputs only); fast debug display."
+      ]
+    },
+    {
+      "part": "74LS244",
+      "aliases": [
+        "74HC244"
+      ],
+      "domain": "digital",
+      "category": "buffer",
+      "package": "DIP-20",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 8,
+      "pinLeadGrids": 2,
+      "minPitchX": 24,
+      "minPitchY": 18,
+      "sdfPins": [
+        "$OE$",
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "GND",
+        "VCC",
+        "Y0",
+        "Y1",
+        "Y2",
+        "Y3"
+      ],
+      "pins": [
+        {
+          "name": "A0",
+          "sdfName": "A0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "A1",
+          "sdfName": "A1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "A2",
+          "sdfName": "A2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "A3",
+          "sdfName": "A3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 6,
+          "activeLow": true
+        },
+        {
+          "name": "Y0",
+          "sdfName": "Y0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "name": "Y1",
+          "sdfName": "Y1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "name": "Y2",
+          "sdfName": "Y2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "name": "Y3",
+          "sdfName": "Y3",
+          "side": "right",
+          "offset": 4
+        }
+      ]
+    },
+    {
+      "part": "74LS273",
+      "aliases": [
+        "74HC273"
+      ],
+      "domain": "digital",
+      "category": "register",
+      "package": "DIP-20",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 13,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 22,
+      "sdfPins": [
+        "CLK",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "GND",
+        "MR",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 7,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 8,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 13,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 14,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 17,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 18,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 11,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 1,
+          "name": "MR",
+          "sdfName": "MR",
+          "side": "left",
+          "offset": 11,
+          "activeLow": true
+        },
+        {
+          "pin": 2,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 5,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 9,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 12,
+          "name": "Q4",
+          "sdfName": "Q4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 15,
+          "name": "Q5",
+          "sdfName": "Q5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 16,
+          "name": "Q6",
+          "sdfName": "Q6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 19,
+          "name": "Q7",
+          "sdfName": "Q7",
+          "side": "right",
+          "offset": 8
+        }
+      ]
+    },
+    {
+      "part": "74LS373",
+      "aliases": [
+        "74HC373"
+      ],
+      "domain": "digital",
+      "category": "latch",
+      "package": "DIP-20",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 13,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 22,
+      "sdfPins": [
+        "$OE$",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "GND",
+        "LE",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 7,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 8,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 13,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 14,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 17,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 18,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 1,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 10,
+          "activeLow": true
+        },
+        {
+          "pin": 11,
+          "name": "LE",
+          "sdfName": "LE",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 2,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 5,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 9,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 12,
+          "name": "Q4",
+          "sdfName": "Q4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 15,
+          "name": "Q5",
+          "sdfName": "Q5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 16,
+          "name": "Q6",
+          "sdfName": "Q6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 19,
+          "name": "Q7",
+          "sdfName": "Q7",
+          "side": "right",
+          "offset": 8
+        }
+      ]
+    },
+    {
+      "part": "74LS374",
+      "aliases": [
+        "74HC374"
+      ],
+      "domain": "digital",
+      "category": "register",
+      "package": "DIP-20",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 13,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 22,
+      "sdfPins": [
+        "$OE$",
+        "CLK",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "GND",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 7,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 8,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 13,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 14,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 17,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 18,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 1,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 10,
+          "activeLow": true
+        },
+        {
+          "pin": 11,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 2,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 5,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 9,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 12,
+          "name": "Q4",
+          "sdfName": "Q4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 15,
+          "name": "Q5",
+          "sdfName": "Q5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 16,
+          "name": "Q6",
+          "sdfName": "Q6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 19,
+          "name": "Q7",
+          "sdfName": "Q7",
+          "side": "right",
+          "offset": 8
+        }
+      ]
+    },
+    {
+      "part": "74HC574",
+      "aliases": [
+        "74LS574",
+        "74HCT574"
+      ],
+      "domain": "digital",
+      "category": "register",
+      "package": "DIP-20",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 13,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 22,
+      "sdfPins": [
+        "$OE$",
+        "CLK",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "GND",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 2,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 4,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 5,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 6,
+          "name": "D4",
+          "sdfName": "D4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 7,
+          "name": "D5",
+          "sdfName": "D5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 8,
+          "name": "D6",
+          "sdfName": "D6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 9,
+          "name": "D7",
+          "sdfName": "D7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 11,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 1,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 11,
+          "activeLow": true
+        },
+        {
+          "pin": 19,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 18,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 17,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 16,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 15,
+          "name": "Q4",
+          "sdfName": "Q4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 14,
+          "name": "Q5",
+          "sdfName": "Q5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 13,
+          "name": "Q6",
+          "sdfName": "Q6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 12,
+          "name": "Q7",
+          "sdfName": "Q7",
+          "side": "right",
+          "offset": 8
+        }
+      ],
+      "quirks": [
+        "74LS574 is absent in Proteus 8.17; use 74HC574 (identical pinout)."
+      ]
+    },
+    {
+      "part": "74HC595",
+      "aliases": [
+        "74LS595",
+        "74HCT595"
+      ],
+      "domain": "digital",
+      "category": "shift_register",
+      "package": "DIP-16",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 7,
+      "boxH": 11,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 20,
+      "sdfPins": [
+        "$MR$",
+        "$OE$",
+        "DS",
+        "GND",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7",
+        "Q7'",
+        "SH_CP",
+        "ST_CP",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 11,
+          "name": "SH_CP",
+          "sdfName": "SH_CP",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 12,
+          "name": "ST_CP",
+          "sdfName": "ST_CP",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 14,
+          "name": "DS",
+          "sdfName": "DS",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 10,
+          "name": "~MR",
+          "sdfName": "$MR$",
+          "side": "left",
+          "offset": 8,
+          "activeLow": true
+        },
+        {
+          "pin": 13,
+          "name": "~OE",
+          "sdfName": "$OE$",
+          "side": "left",
+          "offset": 9,
+          "activeLow": true
+        },
+        {
+          "pin": 15,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 1,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 2,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 3,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 4,
+          "name": "Q4",
+          "sdfName": "Q4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 5,
+          "name": "Q5",
+          "sdfName": "Q5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 6,
+          "name": "Q6",
+          "sdfName": "Q6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 7,
+          "name": "Q7",
+          "sdfName": "Q7",
+          "side": "right",
+          "offset": 8
+        },
+        {
+          "pin": 9,
+          "name": "Q7'",
+          "sdfName": "Q7'",
+          "side": "right",
+          "offset": 9
+        }
+      ]
+    },
+    {
+      "part": "74LS139",
+      "aliases": [
+        "74HC139"
+      ],
+      "domain": "digital",
+      "category": "decoder",
+      "package": "DIP-16",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 7,
+      "pinLeadGrids": 2,
+      "minPitchX": 24,
+      "minPitchY": 16,
+      "sdfPins": [
+        "A",
+        "B",
+        "E",
+        "GND",
+        "VCC",
+        "Y0",
+        "Y1",
+        "Y2",
+        "Y3"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "E",
+          "sdfName": "E",
+          "side": "left",
+          "offset": 5,
+          "activeLow": true
+        },
+        {
+          "name": "Y0",
+          "sdfName": "Y0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "name": "Y1",
+          "sdfName": "Y1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "name": "Y2",
+          "sdfName": "Y2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "name": "Y3",
+          "sdfName": "Y3",
+          "side": "right",
+          "offset": 4
+        }
+      ]
+    },
+    {
+      "part": "74LS163",
+      "aliases": [
+        "74HC163"
+      ],
+      "domain": "digital",
+      "category": "counter",
+      "package": "DIP-16",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 11,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 20,
+      "sdfPins": [
+        "CLK",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "ENP",
+        "ENT",
+        "GND",
+        "LOAD",
+        "MR",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "RCO",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 5,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 7,
+          "name": "ENP",
+          "sdfName": "ENP",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 10,
+          "name": "ENT",
+          "sdfName": "ENT",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 2,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 9,
+          "name": "LOAD",
+          "sdfName": "LOAD",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 1,
+          "name": "MR",
+          "sdfName": "MR",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 14,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 13,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 12,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 11,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 15,
+          "name": "RCO",
+          "sdfName": "RCO",
+          "side": "right",
+          "offset": 6
+        }
+      ]
+    },
+    {
+      "part": "74LS193",
+      "aliases": [
+        "74HC193"
+      ],
+      "domain": "digital",
+      "category": "counter",
+      "package": "DIP-16",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 11,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 20,
+      "sdfPins": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "DN",
+        "GND",
+        "MR",
+        "PL",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "TCD",
+        "TCU",
+        "UP",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 15,
+          "name": "D0",
+          "sdfName": "D0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 1,
+          "name": "D1",
+          "sdfName": "D1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 10,
+          "name": "D2",
+          "sdfName": "D2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 9,
+          "name": "D3",
+          "sdfName": "D3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 5,
+          "name": "UP",
+          "sdfName": "UP",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 4,
+          "name": "DN",
+          "sdfName": "DN",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 11,
+          "name": "PL",
+          "sdfName": "PL",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 14,
+          "name": "MR",
+          "sdfName": "MR",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 3,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 7,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 12,
+          "name": "TCU",
+          "sdfName": "TCU",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 13,
+          "name": "TCD",
+          "sdfName": "TCD",
+          "side": "right",
+          "offset": 7
+        }
+      ]
+    },
+    {
+      "part": "74LS688",
+      "aliases": [
+        "74HC688"
+      ],
+      "domain": "digital",
+      "category": "comparator",
+      "package": "DIP-20",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 18,
+      "pinLeadGrids": 2,
+      "minPitchX": 28,
+      "minPitchY": 28,
+      "sdfPins": [
+        "$G$",
+        "$P=Q$",
+        "GND",
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 2,
+          "name": "P0",
+          "sdfName": "P0",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "P1",
+          "sdfName": "P1",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "P2",
+          "sdfName": "P2",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 8,
+          "name": "P3",
+          "sdfName": "P3",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 11,
+          "name": "P4",
+          "sdfName": "P4",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 13,
+          "name": "P5",
+          "sdfName": "P5",
+          "side": "left",
+          "offset": 6
+        },
+        {
+          "pin": 15,
+          "name": "P6",
+          "sdfName": "P6",
+          "side": "left",
+          "offset": 7
+        },
+        {
+          "pin": 17,
+          "name": "P7",
+          "sdfName": "P7",
+          "side": "left",
+          "offset": 8
+        },
+        {
+          "pin": 3,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "left",
+          "offset": 9
+        },
+        {
+          "pin": 5,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "left",
+          "offset": 10
+        },
+        {
+          "pin": 7,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "left",
+          "offset": 11
+        },
+        {
+          "pin": 9,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "left",
+          "offset": 12
+        },
+        {
+          "pin": 12,
+          "name": "Q4",
+          "sdfName": "Q4",
+          "side": "left",
+          "offset": 13
+        },
+        {
+          "pin": 14,
+          "name": "Q5",
+          "sdfName": "Q5",
+          "side": "left",
+          "offset": 14
+        },
+        {
+          "pin": 16,
+          "name": "Q6",
+          "sdfName": "Q6",
+          "side": "left",
+          "offset": 15
+        },
+        {
+          "pin": 18,
+          "name": "Q7",
+          "sdfName": "Q7",
+          "side": "left",
+          "offset": 16
+        },
+        {
+          "pin": 1,
+          "name": "~G",
+          "sdfName": "$G$",
+          "side": "left",
+          "offset": 17,
+          "activeLow": true
+        },
+        {
+          "pin": 19,
+          "name": "~P=Q",
+          "sdfName": "$P=Q$",
+          "side": "right",
+          "offset": 1,
+          "activeLow": true
+        }
+      ]
+    },
+    {
+      "part": "74LS10",
+      "aliases": [
+        "74HC10"
+      ],
+      "domain": "digital",
+      "category": "gate",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 3,
+        "subUnits": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 5,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 20,
+      "minPitchY": 10,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "GND",
+        "VCC",
+        "Y"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "74LS11",
+      "aliases": [
+        "74HC11"
+      ],
+      "domain": "digital",
+      "category": "gate",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 3,
+        "subUnits": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 5,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 20,
+      "minPitchY": 10,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "GND",
+        "VCC",
+        "Y"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "74LS20",
+      "aliases": [
+        "74HC20"
+      ],
+      "domain": "digital",
+      "category": "gate",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 5,
+      "boxH": 5,
+      "pinLeadGrids": 2,
+      "minPitchX": 20,
+      "minPitchY": 10,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "GND",
+        "VCC",
+        "Y"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "D",
+          "sdfName": "D",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "74LS21",
+      "aliases": [
+        "74HC21"
+      ],
+      "domain": "digital",
+      "category": "gate",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 5,
+      "boxH": 5,
+      "pinLeadGrids": 2,
+      "minPitchX": 20,
+      "minPitchY": 10,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "GND",
+        "VCC",
+        "Y"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "D",
+          "sdfName": "D",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "74LS76",
+      "aliases": [
+        "74HC76"
+      ],
+      "domain": "digital",
+      "category": "flipflop",
+      "package": "DIP-16",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 5,
+      "boxH": 7,
+      "pinLeadGrids": 2,
+      "minPitchX": 22,
+      "minPitchY": 16,
+      "sdfPins": [
+        "$Q$",
+        "CLK",
+        "GND",
+        "J",
+        "K",
+        "Q",
+        "R",
+        "S",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "name": "J",
+          "sdfName": "J",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "K",
+          "sdfName": "K",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "name": "S",
+          "sdfName": "S",
+          "side": "top",
+          "offset": 2
+        },
+        {
+          "name": "R",
+          "sdfName": "R",
+          "side": "bottom",
+          "offset": 2
+        },
+        {
+          "name": "Q",
+          "sdfName": "Q",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "name": "~Q",
+          "sdfName": "$Q$",
+          "side": "right",
+          "offset": 5,
+          "activeLow": true
+        }
+      ]
+    },
+    {
+      "part": "74LS107",
+      "aliases": [
+        "74HC107"
+      ],
+      "domain": "digital",
+      "category": "flipflop",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 5,
+      "boxH": 7,
+      "pinLeadGrids": 2,
+      "minPitchX": 22,
+      "minPitchY": 16,
+      "sdfPins": [
+        "$Q$",
+        "CLK",
+        "GND",
+        "J",
+        "K",
+        "Q",
+        "R",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "name": "J",
+          "sdfName": "J",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "name": "K",
+          "sdfName": "K",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "name": "R",
+          "sdfName": "R",
+          "side": "bottom",
+          "offset": 2
+        },
+        {
+          "name": "Q",
+          "sdfName": "Q",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "name": "~Q",
+          "sdfName": "$Q$",
+          "side": "right",
+          "offset": 5,
+          "activeLow": true
+        }
+      ]
+    },
+    {
+      "part": "4017",
+      "aliases": [
+        "CD4017",
+        "CD4017B"
+      ],
+      "domain": "digital",
+      "category": "counter",
+      "package": "DIP-16",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 12,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 22,
+      "sdfPins": [
+        "CLK",
+        "CO",
+        "E",
+        "MR",
+        "Q0",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6",
+        "Q7",
+        "Q8",
+        "Q9",
+        "VDD",
+        "VSS"
+      ],
+      "pins": [
+        {
+          "pin": 14,
+          "name": "CLK",
+          "sdfName": "CLK",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 13,
+          "name": "E",
+          "sdfName": "E",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 15,
+          "name": "MR",
+          "sdfName": "MR",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 3,
+          "name": "Q0",
+          "sdfName": "Q0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "Q1",
+          "sdfName": "Q1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 4,
+          "name": "Q2",
+          "sdfName": "Q2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 7,
+          "name": "Q3",
+          "sdfName": "Q3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 10,
+          "name": "Q4",
+          "sdfName": "Q4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 1,
+          "name": "Q5",
+          "sdfName": "Q5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 5,
+          "name": "Q6",
+          "sdfName": "Q6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 6,
+          "name": "Q7",
+          "sdfName": "Q7",
+          "side": "right",
+          "offset": 8
+        },
+        {
+          "pin": 9,
+          "name": "Q8",
+          "sdfName": "Q8",
+          "side": "right",
+          "offset": 9
+        },
+        {
+          "pin": 11,
+          "name": "Q9",
+          "sdfName": "Q9",
+          "side": "right",
+          "offset": 10
+        },
+        {
+          "pin": 12,
+          "name": "CO",
+          "sdfName": "CO",
+          "side": "right",
+          "offset": 11
+        }
+      ]
+    },
+    {
+      "part": "TL074",
+      "aliases": [
+        "TL074CN"
+      ],
+      "domain": "analog",
+      "category": "opamp",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 4,
+        "subUnits": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      "verified": true,
+      "powerPins": "explicit_dual",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 28,
+      "minPitchY": 22,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "OP",
+        "V+",
+        "V-"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 4,
+          "name": "V+",
+          "sdfName": "V+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 11,
+          "name": "V-",
+          "sdfName": "V-",
+          "side": "bottom",
+          "offset": 1
+        }
+      ],
+      "quirks": [
+        "JFET-input quad Op-Amp: +IP is TOP (y_op-1g), -IP is BOTTOM (y_op+1g), V+/V- sit at x_left+3g. Very low bias current so +IP ties straight to horiz GND (rotate_cw).",
+        "Powering U36:A auto-powers U36:B/C/D in SDF, yet keep +/-12V drawn explicitly on every standalone block for clarity."
+      ]
+    },
+    {
+      "part": "TL072",
+      "aliases": [
+        "TL072CP"
+      ],
+      "domain": "analog",
+      "category": "opamp",
+      "package": "DIP-8",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "explicit_dual",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 28,
+      "minPitchY": 22,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "OP",
+        "V+",
+        "V-"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "V+",
+          "sdfName": "V+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "V-",
+          "sdfName": "V-",
+          "side": "bottom",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "TL082",
+      "domain": "analog",
+      "category": "opamp",
+      "package": "DIP-8",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "explicit_dual",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 28,
+      "minPitchY": 22,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "OP",
+        "V+",
+        "V-"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "V+",
+          "sdfName": "V+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "V-",
+          "sdfName": "V-",
+          "side": "bottom",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "TL084",
+      "domain": "analog",
+      "category": "opamp",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 4,
+        "subUnits": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      "verified": true,
+      "powerPins": "explicit_dual",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 28,
+      "minPitchY": 22,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "OP",
+        "V+",
+        "V-"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 4,
+          "name": "V+",
+          "sdfName": "V+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 11,
+          "name": "V-",
+          "sdfName": "V-",
+          "side": "bottom",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "LM741",
+      "aliases": [
+        "741",
+        "UA741"
+      ],
+      "domain": "analog",
+      "category": "opamp",
+      "package": "DIP-8",
+      "verified": true,
+      "powerPins": "explicit_dual",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 28,
+      "minPitchY": 22,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "OFFSET1",
+        "OFFSET2",
+        "OP",
+        "V+",
+        "V-"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 7,
+          "name": "V+",
+          "sdfName": "V+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "V-",
+          "sdfName": "V-",
+          "side": "bottom",
+          "offset": 1
+        },
+        {
+          "pin": 1,
+          "name": "OFFSET1",
+          "sdfName": "OFFSET1",
+          "side": "top",
+          "offset": 2
+        },
+        {
+          "pin": 5,
+          "name": "OFFSET2",
+          "sdfName": "OFFSET2",
+          "side": "bottom",
+          "offset": 2
+        }
+      ],
+      "quirks": [
+        "BJT-input Op-Amp (SPICEMODEL=LM741/NS): in Miller Integrators, add bias-compensation resistor R_comp = R_in (e.g. 10k) between +IP and horizontal GND to prevent DC output drift!"
+      ]
+    },
+    {
+      "part": "LM358",
+      "domain": "analog",
+      "category": "opamp",
+      "package": "DIP-8",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "explicit_single",
+      "simModel": false,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 24,
+      "minPitchY": 20,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "GND",
+        "OP",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "VCC",
+          "sdfName": "VCC",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "GND",
+          "sdfName": "GND",
+          "side": "bottom",
+          "offset": 1
+        }
+      ],
+      "quirks": [
+        "Symbol-only in Proteus 8.17 (No model specified); substitute TL072/TL082/LM741 for live SPICE simulation."
+      ]
+    },
+    {
+      "part": "LM324",
+      "domain": "analog",
+      "category": "opamp",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 4,
+        "subUnits": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      "verified": true,
+      "powerPins": "explicit_single",
+      "simModel": false,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 24,
+      "minPitchY": 20,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "GND",
+        "OP",
+        "VCC"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 4,
+          "name": "VCC",
+          "sdfName": "VCC",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 11,
+          "name": "GND",
+          "sdfName": "GND",
+          "side": "bottom",
+          "offset": 1
+        }
+      ],
+      "quirks": [
+        "Symbol-only in Proteus 8.17 (No model specified); substitute TL074/TL084 for live SPICE simulation."
+      ]
+    },
+    {
+      "part": "AD633",
+      "aliases": [
+        "AD633JN",
+        "AD633ANZ"
+      ],
+      "domain": "analog",
+      "category": "multiplier",
+      "package": "DIP-8",
+      "verified": true,
+      "powerPins": "explicit_dual",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 5,
+      "pinLeadGrids": 2,
+      "minPitchX": 24,
+      "minPitchY": 16,
+      "sdfPins": [
+        "VS+",
+        "VS-",
+        "W",
+        "X1",
+        "X2",
+        "Y1",
+        "Y2",
+        "Z"
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "name": "X1",
+          "sdfName": "X1",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "X2",
+          "sdfName": "X2",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 3,
+          "name": "Y1",
+          "sdfName": "Y1",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 4,
+          "name": "Y2",
+          "sdfName": "Y2",
+          "side": "left",
+          "offset": 4
+        },
+        {
+          "pin": 8,
+          "name": "VS+",
+          "sdfName": "VS+",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 7,
+          "name": "W",
+          "sdfName": "W",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "Z",
+          "sdfName": "Z",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 5,
+          "name": "VS-",
+          "sdfName": "VS-",
+          "side": "right",
+          "offset": 4
+        }
+      ],
+      "quirks": [
+        "Native SPICE model: W = (X1-X2)(Y1-Y2)/10V + Z with +/-15V supply.",
+        "Golden compact 0-bend layout (Rule C): right +/-15V horiz rotate_cw, Z->horiz GND (rotate_ccw), W->DEFAULT; left tie X2+Y2 down to 1 vertical GND under bottom edge so X1/Y1 pass straight left."
+      ]
+    },
+    {
+      "part": "LM393",
+      "domain": "mixed",
+      "category": "comparator",
+      "package": "DIP-8",
+      "multiUnit": {
+        "count": 2,
+        "subUnits": [
+          "A",
+          "B"
+        ]
+      },
+      "verified": true,
+      "powerPins": "explicit_single",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 4,
+      "pinLeadGrids": 2,
+      "minPitchX": 24,
+      "minPitchY": 18,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "GND",
+        "OP",
+        "V+"
+      ],
+      "pins": [
+        {
+          "pin": 3,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 1,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "V+",
+          "sdfName": "V+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "GND",
+          "sdfName": "GND",
+          "side": "bottom",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "LM311",
+      "domain": "mixed",
+      "category": "comparator",
+      "package": "DIP-8",
+      "verified": true,
+      "powerPins": "explicit_dual",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 5,
+      "pinLeadGrids": 2,
+      "minPitchX": 24,
+      "minPitchY": 18,
+      "sdfPins": [
+        "+IP",
+        "-IP",
+        "BAL/STRB",
+        "BALANCE",
+        "GND",
+        "OP",
+        "V+",
+        "V-"
+      ],
+      "pins": [
+        {
+          "pin": 2,
+          "name": "+IP",
+          "sdfName": "+IP",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 3,
+          "name": "-IP",
+          "sdfName": "-IP",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 7,
+          "name": "OP",
+          "sdfName": "OP",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 8,
+          "name": "V+",
+          "sdfName": "V+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "pin": 4,
+          "name": "V-",
+          "sdfName": "V-",
+          "side": "bottom",
+          "offset": 1
+        },
+        {
+          "pin": 1,
+          "name": "GND",
+          "sdfName": "GND",
+          "side": "bottom",
+          "offset": 2
+        },
+        {
+          "pin": 5,
+          "name": "BALANCE",
+          "sdfName": "BALANCE",
+          "side": "top",
+          "offset": 2
+        },
+        {
+          "pin": 6,
+          "name": "BAL/STRB",
+          "sdfName": "BAL/STRB",
+          "side": "top",
+          "offset": 3
+        }
+      ]
+    },
+    {
+      "part": "4066",
+      "aliases": [
+        "CD4066",
+        "CD4066B"
+      ],
+      "domain": "mixed",
+      "category": "analog_switch",
+      "package": "DIP-14",
+      "multiUnit": {
+        "count": 4,
+        "subUnits": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 4,
+      "boxH": 3,
+      "pinLeadGrids": 1,
+      "minPitchX": 18,
+      "minPitchY": 12,
+      "sdfPins": [
+        "C",
+        "VDD",
+        "VSS",
+        "X",
+        "Y"
+      ],
+      "pins": [
+        {
+          "name": "X",
+          "sdfName": "X",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "Y",
+          "sdfName": "Y",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "bottom",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "4051",
+      "aliases": [
+        "CD4051",
+        "CD4051B"
+      ],
+      "domain": "mixed",
+      "category": "analog_mux",
+      "package": "DIP-16",
+      "verified": true,
+      "powerPins": "hidden",
+      "simModel": true,
+      "boxW": 6,
+      "boxH": 10,
+      "pinLeadGrids": 2,
+      "minPitchX": 26,
+      "minPitchY": 20,
+      "sdfPins": [
+        "A",
+        "B",
+        "C",
+        "INH",
+        "VDD",
+        "VEE",
+        "VSS",
+        "X",
+        "X0",
+        "X1",
+        "X2",
+        "X3",
+        "X4",
+        "X5",
+        "X6",
+        "X7"
+      ],
+      "pins": [
+        {
+          "pin": 13,
+          "name": "X0",
+          "sdfName": "X0",
+          "side": "right",
+          "offset": 1
+        },
+        {
+          "pin": 14,
+          "name": "X1",
+          "sdfName": "X1",
+          "side": "right",
+          "offset": 2
+        },
+        {
+          "pin": 15,
+          "name": "X2",
+          "sdfName": "X2",
+          "side": "right",
+          "offset": 3
+        },
+        {
+          "pin": 12,
+          "name": "X3",
+          "sdfName": "X3",
+          "side": "right",
+          "offset": 4
+        },
+        {
+          "pin": 1,
+          "name": "X4",
+          "sdfName": "X4",
+          "side": "right",
+          "offset": 5
+        },
+        {
+          "pin": 5,
+          "name": "X5",
+          "sdfName": "X5",
+          "side": "right",
+          "offset": 6
+        },
+        {
+          "pin": 2,
+          "name": "X6",
+          "sdfName": "X6",
+          "side": "right",
+          "offset": 7
+        },
+        {
+          "pin": 4,
+          "name": "X7",
+          "sdfName": "X7",
+          "side": "right",
+          "offset": 8
+        },
+        {
+          "pin": 11,
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 10,
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 2
+        },
+        {
+          "pin": 9,
+          "name": "C",
+          "sdfName": "C",
+          "side": "left",
+          "offset": 3
+        },
+        {
+          "pin": 6,
+          "name": "INH",
+          "sdfName": "INH",
+          "side": "left",
+          "offset": 5
+        },
+        {
+          "pin": 3,
+          "name": "X",
+          "sdfName": "X",
+          "side": "left",
+          "offset": 7
+        }
+      ]
+    },
+    {
+      "part": "RES",
+      "aliases": [
+        "RESISTOR"
+      ],
+      "domain": "passive",
+      "category": "passive",
+      "package": "RES",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "defaultProps": {
+        "value": "10k"
+      },
+      "boxW": 3,
+      "boxH": 1,
+      "pinLeadGrids": 1,
+      "minPitchX": 8,
+      "minPitchY": 4,
+      "sdfPins": [
+        "1",
+        "2"
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "name": "1",
+          "sdfName": "1",
+          "side": "left",
+          "offset": 0
+        },
+        {
+          "pin": 2,
+          "name": "2",
+          "sdfName": "2",
+          "side": "right",
+          "offset": 0
+        }
+      ],
+      "quirks": [
+        "Total horizontal lead-to-lead span is 5 grids (45px at 9 px/grid)."
+      ]
+    },
+    {
+      "part": "CAP",
+      "aliases": [
+        "CAPACITOR"
+      ],
+      "domain": "passive",
+      "category": "passive",
+      "package": "CAP",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "defaultProps": {
+        "value": "1nF"
+      },
+      "boxW": 1,
+      "boxH": 2,
+      "pinLeadGrids": 1,
+      "minPitchX": 6,
+      "minPitchY": 6,
+      "sdfPins": [
+        "1",
+        "2"
+      ],
+      "pins": [
+        {
+          "pin": 1,
+          "name": "1",
+          "sdfName": "1",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "pin": 2,
+          "name": "2",
+          "sdfName": "2",
+          "side": "right",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "SWITCH",
+      "domain": "passive",
+      "category": "switch",
+      "package": "SW",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "boxW": 3,
+      "boxH": 1,
+      "pinLeadGrids": 1,
+      "minPitchX": 8,
+      "minPitchY": 5,
+      "sdfPins": [
+        "COM",
+        "NO"
+      ],
+      "pins": [
+        {
+          "name": "COM",
+          "sdfName": "COM",
+          "side": "left",
+          "offset": 0
+        },
+        {
+          "name": "NO",
+          "sdfName": "NO",
+          "side": "right",
+          "offset": 0
+        }
+      ]
+    },
+    {
+      "part": "DIODE",
+      "domain": "analog",
+      "category": "semiconductor",
+      "package": "DO-41",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "boxW": 2,
+      "boxH": 2,
+      "pinLeadGrids": 1,
+      "minPitchX": 8,
+      "minPitchY": 5,
+      "sdfPins": [
+        "A",
+        "K"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "K",
+          "sdfName": "K",
+          "side": "right",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "LED-RED",
+      "domain": "analog",
+      "category": "opto",
+      "package": "LED",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "boxW": 2,
+      "boxH": 2,
+      "pinLeadGrids": 1,
+      "minPitchX": 8,
+      "minPitchY": 5,
+      "sdfPins": [
+        "A",
+        "K"
+      ],
+      "pins": [
+        {
+          "name": "A",
+          "sdfName": "A",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "name": "K",
+          "sdfName": "K",
+          "side": "bottom",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "BC547",
+      "domain": "analog",
+      "category": "transistor",
+      "package": "TO-92",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "boxW": 2,
+      "boxH": 3,
+      "pinLeadGrids": 1,
+      "minPitchX": 8,
+      "minPitchY": 8,
+      "sdfPins": [
+        "B",
+        "C",
+        "E"
+      ],
+      "pins": [
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "top",
+          "offset": 2
+        },
+        {
+          "name": "E",
+          "sdfName": "E",
+          "side": "bottom",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "BC108",
+      "domain": "analog",
+      "category": "transistor",
+      "package": "TO-18",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "boxW": 2,
+      "boxH": 3,
+      "pinLeadGrids": 1,
+      "minPitchX": 8,
+      "minPitchY": 8,
+      "sdfPins": [
+        "B",
+        "C",
+        "E"
+      ],
+      "pins": [
+        {
+          "name": "B",
+          "sdfName": "B",
+          "side": "left",
+          "offset": 1
+        },
+        {
+          "name": "C",
+          "sdfName": "C",
+          "side": "top",
+          "offset": 2
+        },
+        {
+          "name": "E",
+          "sdfName": "E",
+          "side": "bottom",
+          "offset": 2
+        }
+      ]
+    },
+    {
+      "part": "BATTERY",
+      "domain": "power",
+      "category": "source",
+      "package": "SRC",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "defaultProps": {
+        "value": "9V"
+      },
+      "boxW": 2,
+      "boxH": 2,
+      "pinLeadGrids": 1,
+      "minPitchX": 8,
+      "minPitchY": 8,
+      "sdfPins": [
+        "+",
+        "-"
+      ],
+      "pins": [
+        {
+          "name": "+",
+          "sdfName": "+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "name": "-",
+          "sdfName": "-",
+          "side": "bottom",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "part": "VSINE",
+      "domain": "power",
+      "category": "source",
+      "package": "SRC",
+      "verified": true,
+      "powerPins": "none",
+      "simModel": true,
+      "boxW": 3,
+      "boxH": 3,
+      "pinLeadGrids": 1,
+      "minPitchX": 10,
+      "minPitchY": 10,
+      "sdfPins": [
+        "+",
+        "-"
+      ],
+      "pins": [
+        {
+          "name": "+",
+          "sdfName": "+",
+          "side": "top",
+          "offset": 1
+        },
+        {
+          "name": "-",
+          "sdfName": "-",
+          "side": "bottom",
+          "offset": 1
+        }
+      ]
     }
   ]
 }

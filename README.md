@@ -1,6 +1,6 @@
 # proteus-mcp
 
-[![Version](docs/badges/version.svg)](https://github.com/n0miap/proteus-mcp/releases/tag/v2.7.0)
+[![Version](docs/badges/version.svg)](https://github.com/n0miap/proteus-mcp/releases/tag/v2.8.0)
 [![Tools](docs/badges/tools.svg)](#tools-overview)
 [![Tests](docs/badges/tests.svg)](https://github.com/n0miap/proteus-mcp/actions)
 [![Platform](docs/badges/platform.svg)](#safety--limitations)
@@ -32,7 +32,7 @@ Built, routed, audited, and live-verified in **Proteus 8.17** using `proteus-mcp
 | ALU Truth Table + Cross-Sheet Registers Sim | **ALU 12 / 12 PASS · Sheet 3 Cross-Sheet 47 / 47 PASS** |
 | Bus Contention (`maxYellowContention`) | **0** (`BUS7..0_DOT` verified `HIZ` 8/8) |
 | Simulation Log Errors / Warnings (`QTool` OCR) | **0 / 0** |
-| Unit & Regression Tests (`npm.cmd test`) | **90 / 90 PASS** |
+| Unit & Regression Tests (`npm.cmd test`) | **98 / 98 PASS** |
 
 ### Automation Velocity Benchmark / Benchmark tốc độ tự động hóa (Sheet 1 → Sheet 2 → Sheet 3)
 
@@ -95,6 +95,13 @@ Short `DEFAULT` terminals for `EN_ADD`, `EN_LOGIC`, and `EN_SHIFT` at `U15` (`74
 `proteus-mcp` is a production-hardened Windows stdio MCP server (**51 `proteus_*` tools + 7 optional `keil_*` tools = 58 total**) engineered specifically for **Proteus 8.17 English @ 125% DPI**. It combines an in-memory Live Canvas Observer (~50ms, zero screenshot spam), pixel-verified orthogonal routing macros, SDF netlist auditing, offline Windows OCR for Qt `QTool` log/memory windows, automated 300-DPI schematic exports, and strict two-tier project sandboxing (`ai_exp/` and `ai_sandbox/`).
 
 See the full release history in **[CHANGELOG.md](CHANGELOG.md)** and **[GitHub Releases](https://github.com/n0miap/proteus-mcp/releases)**.
+
+## What's New in v2.8.0
+
+- **Hybrid Shortcuts & Engine Speedups**: Zero-setup `WM_COMMAND` + per-PID `menuCommandCache`, full `customKeys` wiring (`mode_*`, orientation, `export_*`, `netlist_compiler`) with `ToolbarCache` fallback, optional `fastMode: false` (`getSettleMs`), and `ocr_rois` / `read_meters` in-RAM analog meter OCR.
+- **Unified v2.8 Catalog (`data/ic-pinouts.json`, 72 live-verified parts)**: Single source of truth (retired `data/part-geometry.json`) covering Digital (`2864`/`2816`/`27C256`, `74LS/74HC`, `4017`) and Analog Computer ODE parts (`TL072/074/082/084`, `LM741`, `AD633`, `LM393/311`, `4066/4051`, passives, sources), automatic `74HC/HCT/ALS ↔ 74LS` normalization, `pinTipOffset` auto-apply, and `simModel` flags — plus `scripts/probe-catalog.mjs`.
+- **Analog Computer Blueprints & Pipeline Macros**: `src/templates.ts` (9 deterministic Digital + Analog blueprints including `LM741` `R_comp` bias compensation and compact 0-bend `AD633` Rule C), `parseAnalogReading`, `planAnalogFeedbackLoop`, and 3 new pipeline steps (`read_meters`, `verify_module`, `expand_template`, **38** total).
+- **Bugfixes & CLI Shortcuts**: Fixed `mirror_x`/`mirror_y` focus-loss parity drop, tight `9 px/grid` `DEFAULT` & `POWER` label offsets, offscreen `DEVICES` list auto-scroll, and `PARTITION ANALYSER ERRORS` export recovery. Added `npm run plan`, `gen-plan`, `probe-parts`, `audit`, `sync-skill`, slimmed `skill/SKILL.md` (`<100` lines), and 6 modular `skill/references/*.md` guides.
 
 ## What's New in v2.7.0
 
@@ -163,7 +170,7 @@ Copy `skill/SKILL.md` and `skill/references/` into `~/.gemini/config/skills/prot
 
 ## Tools Overview
 
-### `proteus-mcp` (51 tools — v2.7.0)
+### `proteus-mcp` (51 tools — v2.8.0)
 
 | Category | Count | Tools |
 | --- | :---: | --- |
@@ -196,6 +203,13 @@ Copy `skill/SKILL.md` and `skill/references/` into `~/.gemini/config/skills/prot
 `proteus-mcp` là Windows stdio MCP server (**51 tool `proteus_*` + 7 tool `keil_*` tùy chọn = tổng 58 tool**) được thiết kế và đo kiểm thực tế cho **Proteus 8.17 tiếng Anh @ 125% DPI**. Công cụ kết hợp Live Canvas Observer trong RAM (~50ms, không spam ảnh chụp), các macro đi dây xác minh pixel, kiểm toán netlist SDF, OCR Windows offline cho cửa sổ Qt `QTool`, xuất ảnh 300-DPI tự động và cơ chế bảo vệ sandbox 2 tầng (`ai_exp/` và `ai_sandbox/`).
 
 Xem toàn bộ lịch sử phiên bản tại **[CHANGELOG.md](CHANGELOG.md)** và **[GitHub Releases](https://github.com/n0miap/proteus-mcp/releases)**.
+
+## Có gì mới ở v2.8.0
+
+- **Hybrid Shortcuts & Tăng tốc Engine**: `WM_COMMAND` + cache `menuCommandCache` theo PID, hỗ trợ đầy đủ `customKeys` (`mode_*`, hướng xoay, `export_*`, `netlist_compiler`) fallback mượt sang `ToolbarCache`, cờ tùy chọn `fastMode: false` (`getSettleMs`), và `ocr_rois` / `read_meters` đọc đồng hồ Analog trực tiếp trong RAM.
+- **Catalog Hợp nhất v2.8 (`data/ic-pinouts.json`, 72 linh kiện kiểm chứng thật)**: Nguồn dữ liệu duy nhất (xóa `data/part-geometry.json`), phủ cả Digital (`2864`/`2816`/`27C256`, `74LS/74HC`, `4017`) lẫn Analog Computer ODE (`TL072/074/082/084`, `LM741`, `AD633`, `LM393/311`, `4066/4051`, thụ động, nguồn), tự chuẩn hóa họ `74HC/HCT/ALS ↔ 74LS`, tự áp dụng `pinTipOffset`, cờ `simModel` và công cụ dò tự động `scripts/probe-catalog.mjs`.
+- **Blueprint Analog & Macro Pipeline**: `src/templates.ts` (9 mẫu Digital + Analog chuẩn hóa gồm tự bù `R_comp` cho `LM741` và `AD633` 0-bend Rule C), `parseAnalogReading`, `planAnalogFeedbackLoop`, và 3 bước pipeline mới (`read_meters`, `verify_module`, `expand_template`, tổng **38** bước).
+- **Sửa lỗi & Lệnh CLI nhanh**: Fix mất focus lệch pha `mirror_x`/`mirror_y`, offset nhãn `DEFAULT` ở `9 px/grid` & 4 hướng `POWER`, tự cuộn danh sách `DEVICES` khi `offscreen`, phục hồi tab `PARTITION ANALYSER ERRORS` khi xuất SDF. Thêm `npm run plan`, `gen-plan`, `probe-parts`, `audit`, `sync-skill`, rút gọn `skill/SKILL.md` (`<100` dòng) và tách 6 file `skill/references/*.md`.
 
 ## Có gì mới ở v2.7.0
 
@@ -264,7 +278,7 @@ Sao chép `skill/SKILL.md` và thư mục `skill/references/` vào `~/.gemini/co
 
 ## Danh sách Tool (Tools Overview)
 
-### `proteus-mcp` (51 tool — v2.7.0)
+### `proteus-mcp` (51 tool — v2.8.0)
 
 | Nhóm chức năng | Số lượng | Các Tool |
 | --- | :---: | --- |

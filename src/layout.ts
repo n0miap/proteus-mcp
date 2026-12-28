@@ -750,3 +750,132 @@ export function computeCalibrationOffset(
     maxResidualPx,
   };
 }
+
+export type AnalogReading = {
+  valid: boolean;
+  value?: number;
+  unit?: string;
+  raw: string;
+  normalized: string;
+};
+
+/**
+ * Parse analog meter OCR text (e.g. "-12.0V", "+4.98", "350 mV", "-1.25mA", "O.00V").
+ * Normalizes numeric OCR glitches inside the number token and scales SI prefixes to base V/A/Ohm/Hz.
+ */
+export function parseAnalogReading(rawText: string): AnalogReading {
+  const raw = String(rawText ?? '').trim();
+  if (!raw) return { valid: false, raw, normalized: '' };
+  let norm = raw.replace(/[−–—]/g, '-').replace(/,/g, '.').replace(/\s+/g, ' ').trim();
+  // Require word start (no match inside words like "NO"), at least one real digit [0-9],
+  // and use (?![A-Za-z]) so Unicode units like Ω (\W) are preserved.
+  const m = norm.match(
+    /(?<![A-Za-z])([+-]?\s*(?=[0-9OoIl.]*[0-9])[0-9OoIl]+(?:\.[0-9OoIl]+)?)\s*([munµkM]?)\s*([VvAaΩ]|Ohm|Hz)?(?![A-Za-z])/,
+  );
+  if (!m) return { valid: false, raw, normalized: norm };
+  const numStr = m[1].replace(/\s+/g, '').replace(/[Oo]/g, '0').replace(/[Il]/g, '1');
+  const num = Number.parseFloat(numStr);
+  if (!Number.isFinite(num)) return { valid: false, raw, normalized: norm };
+  const prefix = m[2] ?? '';
+  const unitRaw = (m[3] ?? '').toUpperCase();
+  const scaleMap: Record<string, number> = {
+    '': 1,
+    m: 1e-3,
+    u: 1e-6,
+    µ: 1e-6,
+    n: 1e-9,
+    k: 1e3,
+    M: 1e6,
+  };
+  const scale = scaleMap[prefix] ?? 1;
+  const value = +(num * scale).toPrecision(10);
+  const unit = unitRaw === 'V' || unitRaw === 'A' ? unitRaw : m[3] ? m[3] : undefined;
+  return {
+    valid: true,
+    value,
+    ...(unit ? { unit } : {}),
+    raw,
+    normalized: `${numStr}${prefix}${m[3] ?? ''}`,
+  };
+}
+
+export type AnalogFeedbackPlan = {
+  sumX: number;
+  feedbackDropOutX: number;
+  segments: { from: XYPoint; to: XYPoint; label: string }[];
+};
+
+/**
+ * Plan a strictly 1-axis analog Op-Amp summing node and overhead feedback loop (Rules A & B).
+ * Emits the primary R_in.2 -> (sumX, minusPinY) -> (-IP) wire FIRST so subsequent feedback/branch
+ * wires land on an existing wire/pin (obeying Proteus 8.17's open-space wire rule with zero 1g jogs).
+ */
+export function planAnalogFeedbackLoop(opts: {
+  opampLeftX: number;
+  minusPinY: number;
+  outPinX: number;
+  outPinY: number;
+  feedbackLeftX: number;
+  feedbackRightX: number;
+  feedbackY: number;
+  gridPitchPx: number;
+  inputResistors: { rightPinX: number; y: number; name?: string }[];
+  summingNodeOffsetGrids?: number;
+}): AnalogFeedbackPlan {
+  if (!opts.inputResistors.length) {
+    throw new Error('planAnalogFeedbackLoop requires at least 1 input resistor');
+  }
+  const pitch = opts.gridPitchPx;
+  const sumOffset = opts.summingNodeOffsetGrids ?? 3;
+  const sumX = Math.round(opts.opampLeftX - sumOffset * pitch);
+  const outX = Math.round(opts.outPinX);
+  const fbY = Math.round(opts.feedbackY);
+  const minusY = Math.round(opts.minusPinY);
+  const outY = Math.round(opts.outPinY);
+  const fbLX = Math.round(opts.feedbackLeftX);
+  const fbRX = Math.round(opts.feedbackRightX);
+  const segments: { from: XYPoint; to: XYPoint; label: string }[] = [];
+  const pushSeg = (from: XYPoint, to: XYPoint, label: string) => {
+    const f = { x: Math.round(from.x), y: Math.round(from.y) };
+    const t = { x: Math.round(to.x), y: Math.round(to.y) };
+    if (f.x === t.x && f.y === t.y) return;
+    segments.push({ from: f, to: t, label });
+  };
+
+  // 1. Primary summing trunk + direct path from feedback left down to -IP (anchor wire first).
+  const firstIn = opts.inputResistors[0];
+  pushSeg(
+    { x: firstIn.rightPinX, y: firstIn.y },
+    { x: sumX, y: firstIn.y },
+    `${firstIn.name ?? 'R_in0'}_to_sum`,
+  );
+  pushSeg({ x: sumX, y: firstIn.y }, { x: sumX, y: minusY }, 'sum_trunk_to_minus_y');
+  pushSeg({ x: sumX, y: minusY }, { x: opts.opampLeftX, y: minusY }, 'sum_to_minus_ip');
+
+  // 2. Remaining input resistors land strictly perpendicular on the SAME sumX axis (0 overshoot).
+  for (let i = 1; i < opts.inputResistors.length; i++) {
+    const r = opts.inputResistors[i];
+    const ry = Math.round(r.y);
+    pushSeg({ x: r.rightPinX, y: ry }, { x: sumX, y: ry }, `${r.name ?? `R_in${i}`}_to_sum`);
+    if (ry > minusY) {
+      pushSeg({ x: sumX, y: ry }, { x: sumX, y: minusY }, `${r.name ?? `R_in${i}`}_up_to_sum`);
+    } else if (ry < Math.round(firstIn.y)) {
+      pushSeg(
+        { x: sumX, y: ry },
+        { x: sumX, y: Math.round(firstIn.y) },
+        `${r.name ?? `R_in${i}`}_down_to_sum`,
+      );
+    }
+  }
+
+  // 3. Feedback left drop connects strictly on sumX axis (no 1g offset).
+  pushSeg({ x: fbLX, y: fbY }, { x: sumX, y: fbY }, 'fb_left_horiz');
+  const topSumY = Math.min(minusY, ...opts.inputResistors.map((r) => Math.round(r.y)));
+  pushSeg({ x: sumX, y: fbY }, { x: sumX, y: topSumY }, 'fb_left_drop');
+
+  // 4. Feedback right drop down to Op-Amp output pin.
+  pushSeg({ x: fbRX, y: fbY }, { x: outX, y: fbY }, 'fb_right_horiz');
+  pushSeg({ x: outX, y: fbY }, { x: outX, y: outY }, 'fb_right_drop');
+
+  return { sumX, feedbackDropOutX: outX, segments };
+}
