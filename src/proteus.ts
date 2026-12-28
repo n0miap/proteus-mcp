@@ -1386,6 +1386,21 @@ export async function exportNetlist(pid?: number, output?: string) {
     await fs.copyFile(sdfPath, destination);
   }
   void pruneOldArtifacts();
+  // Proteus 8.17 can switch active tab to NETLIST ERRORS / PARTITION ANALYSER after netlist compile.
+  // Restore Schematic Capture via DPI-independent shortcuts (matching openExportDialog) so subsequent
+  // edits never target an error/log tab.
+  const tabErrRe = /PARTITION ANALYSER|ERROR|Simulation Log/i;
+  const postIns = await inspect(pid, 'dialogs').catch(() => undefined);
+  if (postIns && tabErrRe.test(postIns.title || '')) {
+    pipelineSelectionMode.delete(pid);
+    await keys('^w', pid).catch(() => {});
+    await delay(180);
+    let check = await inspect(pid, 'dialogs').catch(() => undefined);
+    if (check && tabErrRe.test(check.title || '')) {
+      await keys('^{TAB}', pid).catch(() => {});
+      await delay(180);
+    }
+  }
   return { ...parsed, pid, sdfPath: destination, sha256: hash(data) };
 }
 
@@ -2454,34 +2469,11 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
       (c) => c.type === 'ControlType.ListItem' && c.enabled && c.name.toLowerCase() === wantLower,
     );
   let picked = false;
+  let needsScrollIntoView = false;
   if (!devList.some((d) => d.name.toLowerCase() === wantLower)) {
     const rawOffscreen = findRawDevice(devInspect);
     if (rawOffscreen?.offscreen) {
-      // Scroll DEVICES list to bring offscreen item into view before clicking
-      if (devList.length > 0) {
-        const listPt = devList[Math.floor(devList.length / 2)];
-        await desktop('click', {
-          pid: s.pid,
-          x: listPt.x,
-          y: listPt.y,
-          button: 'left',
-          double: false,
-        }).catch(() => {});
-        await keys('{HOME}', s.pid).catch(() => {});
-        await delay(getSettleMs(60));
-        for (let step = 0; step < 6; step++) {
-          devInspect = await inspect(s.pid, 'devices');
-          devList = deviceItems(devInspect);
-          if (devList.some((d) => d.name.toLowerCase() === wantLower)) break;
-          await keys('{PGDN}', s.pid).catch(() => {});
-          await delay(getSettleMs(70));
-        }
-      }
-      if (!devList.some((d) => d.name.toLowerCase() === wantLower)) {
-        throw new Error(
-          `Device "${opts.device}" is present in DEVICES list but offscreen; scroll the list into view first`,
-        );
-      }
+      needsScrollIntoView = true;
     } else if (opts.autoPick === false) {
       throw new Error(`Device "${opts.device}" is not in DEVICES list and autoPick=false`);
     } else {
@@ -2498,6 +2490,7 @@ export async function placeComponents(snapshotId: string, opts: PlaceComponentsO
     pid: s.pid,
     name: opts.device,
     type: 'ControlType.ListItem',
+    ...(needsScrollIntoView ? { scrollIntoView: true } : {}),
   });
   await delay(getSettleMs(120));
   let orientationApplied = false;

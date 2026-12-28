@@ -1808,6 +1808,39 @@ try {
     $c=$item.Cached
     if((!$r.automationId -or $c.AutomationId -eq $r.automationId) -and (!$r.class -or $c.ClassName -eq $r.class) -and (!$r.name -or $c.Name -eq $r.name) -and (!$r.type -or $c.ControlType.ProgrammaticName -eq $r.type) -and !$c.IsOffscreen){$item}
    })
+   if ($matches.Count -eq 0 -and $r.scrollIntoView -and $r.type -eq 'ControlType.ListItem' -and $r.name) {
+    $offMatches=@(foreach($item in $all){
+     $c=$item.Cached
+     if((!$r.automationId -or $c.AutomationId -eq $r.automationId) -and (!$r.class -or $c.ClassName -eq $r.class) -and ($c.Name -ieq $r.name) -and ($c.ControlType.ProgrammaticName -eq $r.type)){$item}
+    })
+    if ($offMatches.Count -eq 1) {
+     $offEl=$offMatches[0]
+     $sp=$null
+     if ($offEl.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$sp)) {
+      try {
+       $sp.ScrollIntoView()
+       Wait-DesktopIdle $proc 40
+      } catch {}
+     }
+     if ($offEl.Current.IsOffscreen) {
+      $par=[Windows.Automation.TreeWalker]::RawViewWalker.GetParent($offEl)
+      $lbHwnd=if($par){[IntPtr]$par.Current.NativeWindowHandle}else{[IntPtr]::Zero}
+      if ($lbHwnd -ne [IntPtr]::Zero) {
+       $idxRes=[IntPtr]::Zero
+       $sent=[DesktopNative]::SendMessageTimeout($lbHwnd,418,[IntPtr](-1),[string]$r.name,2,2000,[ref]$idxRes) # LB_FINDSTRINGEXACT
+       if ($sent -ne [IntPtr]::Zero) {
+        $lbIdx=[BitConverter]::ToInt32([BitConverter]::GetBytes($idxRes.ToInt64()),0)
+        if ($lbIdx -ge 0) {
+         $topRes=[IntPtr]::Zero
+         [void][DesktopNative]::SendMessageRaw($lbHwnd,407,[IntPtr]$lbIdx,[IntPtr]::Zero,2,2000,[ref]$topRes) # LB_SETTOPINDEX
+         Wait-DesktopIdle $proc 50
+        }
+       }
+      }
+     }
+     $matches=@($offEl)
+    }
+   }
    if ($matches.Count -ne 1) {throw "Selector matched $($matches.Count) controls; require exactly one."}
    $el=$matches[0]
    $live=$el.Current
